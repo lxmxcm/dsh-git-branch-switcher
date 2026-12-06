@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Git branch switcher",
+    "description": "Shows each Git repository in the session's workspace directory above the composer as a repository name and current branch chip, and switches a local branch when the chip is clicked. The main working directory and the attached directories marked read-write (or follow-the-session) are read; attached directories marked read-only and non-Git directories are hidden. Only local branches are listed, the Host runs git switch (falling back to git checkout) after a click, and uncommitted changes can refuse it. Set the row config scope: all to include every registered workspace as well. Turning the plugin off removes the chips without changing any repository."
+  }
+}

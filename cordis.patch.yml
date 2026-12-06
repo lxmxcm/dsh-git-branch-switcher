@@ -1,0 +1,3 @@
+- insert:
+    - id: git-branch-switcher
+      name: '@local/git-branch-switcher'

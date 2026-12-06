@@ -1,0 +1,869 @@
+/**
+ * Browser half of the minimal multi-root Git branch switcher.
+ *
+ * It registers one entry in `conversation.input.dock` (the full-width row
+ * above the composer card). The entry lists every Git repository this Host
+ * reports for the session's multi-root workspace as `repo (branch)` chips and
+ * opens a local-branch menu on click. All reads and the switch itself go
+ * through the Host half over the Connection RPC channel
+ * `/git-branch-switcher`; the page never runs Git.
+ */
+window.__ModuleLoader__.load({
+  id: '@local/git-branch-switcher',
+  factory(require) {
+    const React = require('react')
+    const ReactDOM = require('react-dom')
+    const h = React.createElement
+    const createPortal = ReactDOM.createPortal
+
+    const NS = 'gitBranchSwitcher'
+    const CHANNEL = '/api'
+    const ENDPOINT_PREFIX = 'git-branch-switcher'
+
+    const dictionaries = {
+      en: {
+        switchBranchFor: 'Switch branch for {repo} — current: {branch}',
+        localBranches: 'Local branches',
+        loadingBranches: 'Loading branches…',
+        noLocalBranches: 'No local branches',
+        switchingTo: 'Switching to {branch}…',
+        branchesFailed: 'Could not read branches: {message}',
+        checkoutFailed: 'Branch switch failed: {message}',
+        unavailable: 'Git unavailable',
+        unavailableHint: 'Git branch information is unavailable: {message}',
+        detachedHead: 'Detached HEAD at {hash}',
+        noCommits: 'No commits yet',
+        detachedShort: 'detached {hash}',
+        noCommitsShort: 'no commits',
+        retryHint: 'Retry reading Git information',
+      },
+      zh: {
+        switchBranchFor: '切换 {repo} 的分支 — 当前：{branch}',
+        localBranches: '本地分支',
+        loadingBranches: '正在读取分支…',
+        noLocalBranches: '没有本地分支',
+        switchingTo: '正在切换到 {branch}…',
+        branchesFailed: '无法读取分支：{message}',
+        checkoutFailed: '切换分支失败：{message}',
+        unavailable: 'Git 不可用',
+        unavailableHint: '无法获取 Git 分支信息：{message}',
+        detachedHead: '游离 HEAD（{hash}）',
+        noCommits: '尚无提交',
+        detachedShort: '游离 {hash}',
+        noCommitsShort: '无提交',
+        retryHint: '重试读取 Git 信息',
+      },
+    }
+
+    const CSS = `
+      .gbs-root {
+        box-sizing: border-box;
+        flex: none;
+        width: calc(
+          100% -
+          var(--dsh-composer-side-clearance) -
+          var(--dsh-composer-side-clearance) -
+          var(--dsh-composer-dock-inset) -
+          var(--dsh-composer-dock-inset) -
+          var(--dsh-composer-dock-inset) -
+          var(--dsh-composer-dock-inset)
+        );
+        margin: 0 auto;
+      }
+      .gbs-bar {
+        box-sizing: border-box;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        width: 100%;
+        max-width: calc(
+          var(--dsh-composer-card-max-width) -
+          var(--dsh-composer-dock-inset) -
+          var(--dsh-composer-dock-inset) -
+          var(--dsh-composer-dock-inset) -
+          var(--dsh-composer-dock-inset)
+        );
+        margin: 0 auto;
+        padding: 5px 12px;
+        border: 0;
+        --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+        border-radius: var(--dsw-radius-md);
+        background: var(--dsw-specific-menu);
+        backdrop-filter: var(--dsw-menu-backdrop-filter);
+        box-shadow: var(--dsw-elevation-panel);
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+        line-height: 1;
+      }
+      .gbs-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        max-width: 320px;
+      }
+      .gbs-name {
+        max-width: 140px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: var(--dsw-alias-label-secondary);
+      }
+      .gbs-branch {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        max-width: 170px;
+        height: 24px;
+        padding: 0 8px;
+        border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 999px;
+        background: var(--dsw-alias-bg-layer-2);
+        color: var(--dsw-alias-label-primary);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        transition: background-color 120ms ease, border-color 120ms ease;
+      }
+      .gbs-branch:hover {
+        background: var(--dsw-alias-interactive-bg-hover);
+        border-color: var(--dsw-alias-border-l3);
+      }
+      .gbs-branch:focus-visible {
+        outline: 2px solid var(--dsw-alias-brand-primary);
+        outline-offset: 1px;
+      }
+      .gbs-branch.is-open {
+        background: var(--dsw-alias-interactive-bg-active);
+        border-color: var(--dsw-alias-border-l3);
+      }
+      .gbs-branch-label {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .gbs-chevron {
+        flex: none;
+        display: block;
+        color: var(--dsw-alias-label-tertiary);
+      }
+      .gbs-unavailable {
+        display: inline-flex;
+        align-items: center;
+        height: 24px;
+        max-width: 260px;
+        padding: 0 10px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        border: 1px dashed var(--dsw-alias-border-l2);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--dsw-alias-label-tertiary);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .gbs-unavailable:hover {
+        border-color: var(--dsw-alias-border-l3);
+        color: var(--dsw-alias-label-secondary);
+      }
+      .gbs-unavailable:focus-visible,
+      .gbs-retry:focus-visible {
+        outline: 2px solid var(--dsw-alias-brand-primary);
+        outline-offset: 1px;
+      }
+      .gbs-retry {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: 1px solid var(--dsw-alias-border-l2);
+        border-radius: 999px;
+        background: var(--dsw-alias-bg-layer-2);
+        color: var(--dsw-alias-state-warn-primary);
+        font: inherit;
+        font-size: 12px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .gbs-retry:hover {
+        background: var(--dsw-alias-interactive-bg-hover);
+      }
+      .gbs-menu {
+        position: fixed;
+        z-index: 1000;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        min-width: 200px;
+        max-width: 320px;
+        max-height: min(360px, calc(100vh - 16px));
+        padding: 4px;
+        border: 0;
+        border-radius: var(--dsw-radius-lg);
+        background: var(--dsw-specific-menu);
+        backdrop-filter: var(--dsw-menu-backdrop-filter);
+        box-shadow: var(--dsw-elevation-panel);
+        color: var(--dsw-alias-label-primary);
+        font-size: 12px;
+        line-height: 1.35;
+      }
+      .gbs-menu-head {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        min-width: 0;
+        padding: 4px 8px 6px;
+      }
+      .gbs-menu-title {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: var(--dsw-alias-label-primary);
+        font-weight: 600;
+      }
+      .gbs-menu-caption {
+        flex: none;
+        margin-left: auto;
+        color: var(--dsw-alias-label-tertiary);
+        font-size: 11px;
+      }
+      .gbs-menu-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-height: 0;
+        max-height: 260px;
+        overflow: auto;
+      }
+      .gbs-menu-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        height: 28px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--dsw-alias-label-primary);
+        font: inherit;
+        font-size: 12px;
+        text-align: left;
+        cursor: pointer;
+      }
+      .gbs-menu-item:hover {
+        background: var(--dsw-alias-interactive-bg-hover);
+      }
+      .gbs-menu-item:focus-visible {
+        outline: 2px solid var(--dsw-alias-brand-primary);
+        outline-offset: -2px;
+      }
+      .gbs-menu-item[aria-checked="true"] {
+        color: var(--dsw-alias-brand-primary);
+        font-weight: 600;
+      }
+      .gbs-menu-item[aria-disabled="true"] {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .gbs-menu-item-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .gbs-menu-note {
+        padding: 6px 8px;
+        color: var(--dsw-alias-label-tertiary);
+      }
+      .gbs-menu-error {
+        margin: 4px 2px 2px;
+        padding: 6px 8px;
+        border-radius: 6px;
+        background: var(--dsw-alias-bg-layer-2);
+        color: var(--dsw-alias-label-error);
+        word-break: break-word;
+        white-space: pre-wrap;
+        max-height: 96px;
+        overflow: auto;
+      }
+      .gbs-spin {
+        flex: none;
+        animation: gbs-spin 800ms linear infinite;
+      }
+      @keyframes gbs-spin {
+        to { transform: rotate(360deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .gbs-spin { animation-duration: 2000ms; }
+      }
+    `
+
+    function Chevron() {
+      return h(
+        'svg',
+        {
+          className: 'gbs-chevron',
+          width: 10,
+          height: 10,
+          viewBox: '0 0 10 10',
+          'aria-hidden': 'true',
+          focusable: 'false',
+        },
+        h('path', {
+          d: 'M2.2 3.8 5 6.6 7.8 3.8',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.4,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      )
+    }
+
+    function CheckIcon() {
+      return h(
+        'svg',
+        { width: 12, height: 12, viewBox: '0 0 12 12', 'aria-hidden': 'true', focusable: 'false', style: { flex: 'none' } },
+        h('path', {
+          d: 'M2.5 6.3 5 8.7 9.5 3.4',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.6,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      )
+    }
+
+    function Spinner() {
+      return h(
+        'svg',
+        { className: 'gbs-spin', width: 11, height: 11, viewBox: '0 0 12 12', 'aria-hidden': 'true', focusable: 'false' },
+        h('circle', {
+          cx: 6,
+          cy: 6,
+          r: 4.6,
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.6,
+          strokeOpacity: 0.3,
+        }),
+        h('path', {
+          d: 'M6 1.4 A4.6 4.6 0 0 1 10.6 6',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.6,
+          strokeLinecap: 'round',
+        }),
+      )
+    }
+
+    /** Keep a bounded error message while preserving the lines Git lists. */
+    function truncateText(text, max) {
+      const value = typeof text === 'string' ? text.replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').trim() : ''
+      if (value.length <= max) return value
+      return `${value.slice(0, Math.max(0, max - 1))}…`
+    }
+
+    /** Read a Host failure or transport rejection as display text. */
+    function errorMessage(error) {
+      if (!error) return 'Unknown error'
+      if (typeof error === 'string') return error
+      if (typeof error.message === 'string' && error.message.length > 0) return error.message
+      return String(error)
+    }
+
+    function isAbortError(error) {
+      return error?.name === 'AbortError' || error?.code === 'ABORT_ERR'
+    }
+
+    /** Validate the Host state payload down to the fields this view renders. */
+    function readRepositories(value) {
+      if (!value || !Array.isArray(value.repositories)) return []
+      return value.repositories
+        .filter(
+          repository =>
+            repository &&
+            typeof repository.root === 'string' &&
+            typeof repository.path === 'string' &&
+            typeof repository.name === 'string',
+        )
+        .map(repository => ({
+          root: repository.root,
+          path: repository.path,
+          name: repository.name,
+          branch:
+            typeof repository.branch === 'string' && repository.branch.length > 0 ? repository.branch : null,
+          head: typeof repository.head === 'string' && repository.head.length > 0 ? repository.head : null,
+        }))
+    }
+
+    function BranchMenu(props) {
+      const { open, branches, branchesStatus, branchesError, switching, actionError, t, onClose, onChoose } = props
+      const menuRef = React.useRef(null)
+      const [position, setPosition] = React.useState({ top: open.rect.bottom + 6, left: open.rect.left })
+      const [ready, setReady] = React.useState(false)
+
+      React.useLayoutEffect(() => {
+        const element = menuRef.current
+        if (!element) return
+        const margin = 8
+        const box = element.getBoundingClientRect()
+        let top = open.rect.bottom + 6
+        if (top + box.height > window.innerHeight - margin) {
+          const above = open.rect.top - box.height - 6
+          top = above >= margin ? above : Math.max(margin, window.innerHeight - box.height - margin)
+        }
+        const left = Math.max(margin, Math.min(open.rect.left, window.innerWidth - box.width - margin))
+        setPosition(current => (current.top === top && current.left === left ? current : { top, left }))
+        setReady(true)
+      }, [open.rect, branches, branchesStatus, branchesError, actionError, switching, t])
+
+      React.useEffect(() => {
+        const onPointerDown = event => {
+          if (menuRef.current && menuRef.current.contains(event.target)) return
+          if (open.button && open.button.contains(event.target)) return
+          onClose(false)
+        }
+        const onKeyDown = event => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          onClose(true)
+        }
+        document.addEventListener('pointerdown', onPointerDown, true)
+        document.addEventListener('keydown', onKeyDown, true)
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown, true)
+          document.removeEventListener('keydown', onKeyDown, true)
+        }
+      }, [open.button, onClose])
+
+      React.useEffect(() => {
+        const onScroll = event => {
+          if (menuRef.current && menuRef.current.contains(event.target)) return
+          onClose(false)
+        }
+        const onResize = () => onClose(false)
+        window.addEventListener('scroll', onScroll, true)
+        window.addEventListener('resize', onResize)
+        return () => {
+          window.removeEventListener('scroll', onScroll, true)
+          window.removeEventListener('resize', onResize)
+        }
+      }, [onClose])
+
+      React.useEffect(() => {
+        if (!ready || branchesStatus !== 'ready') return
+        const element = menuRef.current
+        if (!element || element.contains(document.activeElement)) return
+        const target =
+          element.querySelector('[data-gbs-item][data-current="true"]') || element.querySelector('[data-gbs-item]')
+        if (target) target.focus()
+      }, [ready, branchesStatus, branches, t])
+
+      const onMenuKeyDown = event => {
+        if (event.key === 'Tab') {
+          event.preventDefault()
+          onClose(true)
+          return
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return
+        const items = Array.from(menuRef.current?.querySelectorAll('[data-gbs-item]') ?? [])
+        if (items.length === 0) return
+        event.preventDefault()
+        const index = items.indexOf(document.activeElement)
+        let next
+        if (event.key === 'Home') next = 0
+        else if (event.key === 'End') next = items.length - 1
+        else if (event.key === 'ArrowDown') next = index < 0 ? 0 : (index + 1) % items.length
+        else next = index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length
+        items[next].focus()
+      }
+
+      const header = h(
+        'div',
+        { className: 'gbs-menu-head' },
+        h('span', { className: 'gbs-menu-title', title: open.name }, open.name),
+        h('span', { className: 'gbs-menu-caption' }, t('localBranches')),
+      )
+
+      const stateNote =
+        open.branch === null
+          ? h(
+              'div',
+              { className: 'gbs-menu-note' },
+              open.head ? t('detachedHead', { hash: open.head }) : t('noCommits'),
+            )
+          : null
+
+      let body
+      if (branchesStatus === 'loading') {
+        body = h('div', { className: 'gbs-menu-note', role: 'status' }, t('loadingBranches'))
+      } else if (branchesStatus === 'error') {
+        body = h(
+          'div',
+          { className: 'gbs-menu-error', role: 'alert' },
+          t('branchesFailed', { message: truncateText(errorMessage(branchesError), 240) }),
+        )
+      } else if (branches.length === 0) {
+        body = h('div', { className: 'gbs-menu-note' }, t('noLocalBranches'))
+      } else {
+        body = h(
+          'div',
+          { className: 'gbs-menu-list', role: 'menu', 'aria-label': t('localBranches') },
+          branches.map(name => {
+            const current = name === open.branch
+            return h(
+              'button',
+              {
+                key: name,
+                type: 'button',
+                role: 'menuitemradio',
+                'aria-checked': current ? 'true' : 'false',
+                'data-gbs-item': '',
+                'data-current': current ? 'true' : undefined,
+                className: 'gbs-menu-item' + (current ? ' is-current' : ''),
+                'aria-disabled': switching !== null ? 'true' : undefined,
+                tabIndex: -1,
+                title: name,
+                onClick: () => {
+                  if (switching === null) onChoose(name)
+                },
+              },
+              h('span', { className: 'gbs-menu-item-name' }, name),
+              switching === name ? h(Spinner) : current ? h(CheckIcon) : null,
+            )
+          }),
+        )
+      }
+
+      const footer =
+        switching !== null
+          ? h('div', { className: 'gbs-menu-note', role: 'status' }, t('switchingTo', { branch: switching }))
+          : null
+      const errorLine = actionError
+        ? h(
+            'div',
+            { className: 'gbs-menu-error', role: 'alert' },
+            t('checkoutFailed', { message: truncateText(errorMessage(actionError), 240) }),
+          )
+        : null
+
+      return createPortal(
+        h(
+          'div',
+          {
+            ref: menuRef,
+            className: 'gbs-menu',
+            role: 'group',
+            'aria-label': t('localBranches'),
+            style: {
+              top: `${position.top}px`,
+              left: `${position.left}px`,
+              visibility: ready ? 'visible' : 'hidden',
+            },
+            onKeyDown: onMenuKeyDown,
+          },
+          header,
+          stateNote,
+          body,
+          footer,
+          errorLine,
+        ),
+        document.body,
+      )
+    }
+
+    function GitBranchSwitcher(props) {
+      const { sessionId, callHost } = props
+      const t = typeof props.t === 'function' ? props.t : (key, params) => (params ? key : key)
+
+      const [status, setStatus] = React.useState('idle')
+      const [repositories, setRepositories] = React.useState([])
+      const [loadError, setLoadError] = React.useState(null)
+      const [reloadKey, setReloadKey] = React.useState(0)
+      const [open, setOpen] = React.useState(null)
+      const [menu, setMenu] = React.useState({ status: 'idle', branches: [], error: null })
+      const [switching, setSwitching] = React.useState(null)
+      const [actionError, setActionError] = React.useState(null)
+      const triggerRef = React.useRef(null)
+
+      React.useEffect(() => {
+        if (!sessionId) {
+          setStatus('idle')
+          setRepositories([])
+          setLoadError(null)
+          return
+        }
+        const controller = new AbortController()
+        let cancelled = false
+        setStatus(previous => (repositories.length > 0 ? previous : 'loading'))
+        callHost('state', { sessionId }, controller.signal)
+          .then(result => {
+            if (cancelled) return
+            if (result && result.ok) {
+              setRepositories(readRepositories(result.value))
+              setLoadError(null)
+              setStatus('ready')
+            } else {
+              setLoadError(result?.error ?? { message: 'The Host returned no result.' })
+              setStatus(repositories.length > 0 ? 'ready' : 'error')
+            }
+          })
+          .catch(error => {
+            if (cancelled || isAbortError(error)) return
+            setLoadError({ message: errorMessage(error) })
+            setStatus(repositories.length > 0 ? 'ready' : 'error')
+          })
+        return () => {
+          cancelled = true
+          controller.abort()
+        }
+        // `repositories` is read for the quiet-reload decision only.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [sessionId, reloadKey, callHost])
+
+      React.useEffect(() => {
+        const onFocus = () => setReloadKey(key => key + 1)
+        window.addEventListener('focus', onFocus)
+        return () => window.removeEventListener('focus', onFocus)
+      }, [])
+
+      React.useEffect(() => {
+        setOpen(null)
+        setSwitching(null)
+        setActionError(null)
+        setRepositories([])
+        setStatus('loading')
+        setLoadError(null)
+      }, [sessionId])
+
+      React.useEffect(() => {
+        if (!open) {
+          setMenu({ status: 'idle', branches: [], error: null })
+          return
+        }
+        setMenu({ status: 'loading', branches: [], error: null })
+        setActionError(null)
+        const controller = new AbortController()
+        let cancelled = false
+        callHost('branches', { sessionId, root: open.root }, controller.signal)
+          .then(result => {
+            if (cancelled) return
+            if (result && result.ok) {
+              const list = Array.isArray(result.value?.branches)
+                ? result.value.branches.filter(name => typeof name === 'string')
+                : []
+              setMenu({ status: 'ready', branches: list, error: null })
+            } else {
+              setMenu({ status: 'error', branches: [], error: result?.error ?? { message: 'The Host returned no result.' } })
+            }
+          })
+          .catch(error => {
+            if (cancelled || isAbortError(error)) return
+            setMenu({ status: 'error', branches: [], error: { message: errorMessage(error) } })
+          })
+        return () => {
+          cancelled = true
+          controller.abort()
+        }
+        // The effect keys off the opened repository only.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [open?.root, sessionId, callHost])
+
+      const toggleMenu = React.useCallback((event, repository) => {
+        const button = event.currentTarget
+        triggerRef.current = button
+        setOpen(current => {
+          if (current && current.root === repository.root) return null
+          const rect = button.getBoundingClientRect()
+          return {
+            root: repository.root,
+            name: repository.name,
+            branch: repository.branch,
+            head: repository.head,
+            button,
+            rect: {
+              top: rect.top,
+              left: rect.left,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+            },
+          }
+        })
+      }, [])
+
+      const closeMenu = React.useCallback(
+        restoreFocus => {
+          if (switching !== null) return
+          const active = document.activeElement
+          const insideMenu = active instanceof Element && active.closest('.gbs-menu') !== null
+          setOpen(null)
+          if (restoreFocus && (insideMenu || !active || active === document.body)) {
+            const button = triggerRef.current
+            if (button && button.isConnected) button.focus()
+          }
+        },
+        [switching],
+      )
+
+      const chooseBranch = React.useCallback(
+        async branch => {
+          if (!open || switching !== null) return
+          setActionError(null)
+          setSwitching(branch)
+          try {
+            const result = await callHost('checkout', { sessionId, root: open.root, branch })
+            if (result && result.ok) {
+              setRepositories(readRepositories(result.value))
+              setStatus('ready')
+              setSwitching(null)
+              setOpen(null)
+              const button = triggerRef.current
+              if (button && button.isConnected) button.focus()
+            } else {
+              setActionError(result?.error ?? { message: 'The Host returned no result.' })
+              setSwitching(null)
+            }
+          } catch (error) {
+            setActionError({ message: errorMessage(error) })
+            setSwitching(null)
+          }
+        },
+        [open, switching, callHost, sessionId],
+      )
+
+      if (!sessionId) return null
+
+      const style = h('style', { key: 'gbs-style' }, CSS)
+      const unavailableReason = truncateText(errorMessage(loadError), 300)
+
+      if (status === 'loading' && repositories.length === 0) return null
+
+      if (status === 'error' && repositories.length === 0) {
+        return h(
+          'div',
+          { className: 'gbs-root' },
+          style,
+          h(
+            'div',
+            { className: 'gbs-bar' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'gbs-unavailable',
+                title: t('unavailableHint', { message: unavailableReason }),
+                'aria-label': t('retryHint'),
+                onClick: () => setReloadKey(key => key + 1),
+              },
+              t('unavailable'),
+            ),
+          ),
+        )
+      }
+
+      if (repositories.length === 0) return null
+
+      const chips = []
+      repositories.forEach(repository => {
+        const isOpen = open?.root === repository.root
+        const label = repository.branch
+          ? repository.branch
+          : repository.head
+            ? t('detachedShort', { hash: repository.head })
+            : t('noCommitsShort')
+        const fullTitle = repository.branch
+          ? repository.branch
+          : repository.head
+            ? t('detachedHead', { hash: repository.head })
+            : t('noCommits')
+        chips.push(
+          h(
+            'span',
+            { key: repository.root, className: 'gbs-chip' },
+            h('span', { className: 'gbs-name', title: repository.path }, repository.name),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'gbs-branch' + (isOpen ? ' is-open' : ''),
+                title: fullTitle,
+                'aria-haspopup': 'menu',
+                'aria-expanded': isOpen ? 'true' : 'false',
+                'aria-label': t('switchBranchFor', { repo: repository.name, branch: fullTitle }),
+                onClick: event => toggleMenu(event, repository),
+              },
+              h('span', { className: 'gbs-branch-label' }, label),
+              h(Chevron),
+            ),
+          ),
+        )
+      })
+      if (loadError && status === 'ready') {
+        chips.push(
+          h(
+            'button',
+            {
+              key: 'gbs-retry',
+              type: 'button',
+              className: 'gbs-retry',
+              title: t('unavailableHint', { message: unavailableReason }),
+              'aria-label': t('retryHint'),
+              onClick: () => setReloadKey(key => key + 1),
+            },
+            '!',
+          ),
+        )
+      }
+
+      const menuElement = open
+        ? h(BranchMenu, {
+            key: open.root,
+            open,
+            branches: menu.branches,
+            branchesStatus: menu.status,
+            branchesError: menu.error,
+            switching,
+            actionError,
+            t,
+            onClose: closeMenu,
+            onChoose: chooseBranch,
+          })
+        : null
+
+      return h('div', { className: 'gbs-root' }, style, h('div', { className: 'gbs-bar' }, chips), menuElement)
+    }
+
+    return {
+      inject: ['connection', 'locale', 'slots'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, dictionaries), 'git-branch-switcher: dictionaries')
+        const callHost = (endpoint, payload, signal) =>
+          ctx.connection.rpc.call(CHANNEL, `${ENDPOINT_PREFIX}/${endpoint}`, payload, signal)
+        ctx.slots.inject('conversation.input.dock', () =>
+          ctx.slots.register(
+            {
+              name: 'conversation.input.dock',
+              id: 'git-branch-switcher',
+              order: 20,
+              locale: NS,
+              inject: () => ({ callHost }),
+            },
+            GitBranchSwitcher,
+          ),
+        )
+      },
+    }
+  },
+})
