@@ -1010,6 +1010,19 @@ window.__ModuleLoader__.load({
       .gbs-branch-create input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; outline: none; }
       .gbs-branch-create button { height: 26px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; cursor: pointer; }
       .gbs-branch-create button:disabled { opacity: .5; cursor: default; }
+      .gbs-branch-picker { display: flex; flex-direction: column; max-height: 420px; overflow: auto; padding: 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 14px 34px rgba(0, 0, 0, .18); color: var(--dsw-alias-label-primary); font-size: 12px; }
+      .gbs-branch-picker .gbs-branch-title { padding: 2px 4px 6px; }
+      .gbs-branch-search { width: 100%; box-sizing: border-box; height: 32px; margin: 0 0 6px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; outline: none; }
+      .gbs-branch-search:focus { border-color: var(--dsw-alias-brand-primary); }
+      .gbs-branch-picker-list { display: flex; flex-direction: column; gap: 1px; max-height: 240px; overflow: auto; }
+      .gbs-branch-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+      .gbs-branch-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .gbs-branch-item.is-current { color: var(--dsw-alias-brand-primary); font-weight: 600; }
+      .gbs-branch-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-branch-refresh { align-self: flex-start; margin-top: 6px; padding: 2px 8px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: 999px; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 11px; cursor: pointer; }
+      .gbs-branch-refresh:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l3); }
+      .gbs-branch-picker .gbs-branch-create { margin-top: 6px; }
+      .gbs-branch-picker .gbs-branch-new { margin-top: 6px; }
       .gbs-servers { display: flex; flex-direction: column; max-height: 360px; overflow: auto; padding: 6px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 12px 28px rgba(0, 0, 0, .18); color: var(--dsw-alias-label-primary); font-size: 12px; }
       .gbs-servers-title { padding: 4px 6px 6px; color: var(--dsw-alias-label-tertiary); font-size: 11px; font-weight: 600; letter-spacing: .04em; }
       .gbs-server-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
@@ -1184,6 +1197,134 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function BranchPicker(props) {
+      const { t, anchor, branches, status, error, switching, current, actionError, creating, onChoose, onCreate, onRetry, onClose } = props
+      const [query, setQuery] = React.useState('')
+      const [createOpen, setCreateOpen] = React.useState(false)
+      const [name, setName] = React.useState('')
+      const ref = React.useRef(null)
+
+      React.useEffect(() => {
+        const onDown = event => {
+          if (ref.current && ref.current.contains(event.target)) return
+          if (event.target.closest?.('[data-branch-anchor]')) return
+          onClose()
+        }
+        const onKey = event => {
+          if (event.key === 'Escape') onClose()
+        }
+        document.addEventListener('mousedown', onDown, true)
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('mousedown', onDown, true)
+          document.removeEventListener('keydown', onKey)
+        }
+      }, [onClose])
+
+      const value = query.trim().toLowerCase()
+      const filtered = value === '' ? branches : branches.filter(branch => branch.toLowerCase().includes(value))
+      const width = Math.min(360, window.innerWidth - 16)
+      const left = Math.max(8, Math.min(anchor?.left ?? 8, window.innerWidth - width - 8))
+      const top = anchor
+        ? anchor.bottom + 6 + 400 > window.innerHeight
+          ? Math.max(8, anchor.top - 406)
+          : anchor.bottom + 6
+        : 8
+
+      return createPortal(
+        h(
+          'div',
+          {
+            ref,
+            className: 'gbs-branch-picker',
+            style: { position: 'fixed', top, left, width, zIndex: 2147483000 },
+            role: 'dialog',
+            'aria-label': t('localBranches'),
+          },
+          h('div', { className: 'gbs-branch-title' }, t('localBranches')),
+          h('input', {
+            className: 'gbs-branch-search',
+            type: 'text',
+            value: query,
+            placeholder: t('searchBranches'),
+            'aria-label': t('searchBranches'),
+            autoFocus: true,
+            onChange: event => setQuery(event.target.value),
+          }),
+          status === 'loading'
+            ? h('div', { className: 'gbs-servers-note' }, t('loadingBranches'))
+            : status === 'error'
+              ? h('div', { className: 'gbs-servers-error' }, t('branchesFailed', { message: truncateText(errorMessage(error), 200) }))
+              : filtered.length === 0
+                ? h('div', { className: 'gbs-servers-note' }, branches.length === 0 ? t('noLocalBranches') : t('noMatchingBranches'))
+                : h(
+                    'div',
+                    { className: 'gbs-branch-picker-list' },
+                    filtered.map(branch =>
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          key: branch,
+                          className: 'gbs-branch-item' + (branch === current ? ' is-current' : ''),
+                          disabled: switching !== null,
+                          onClick: () => onChoose(branch),
+                        },
+                        h(BranchGlyph, { size: 14 }),
+                        h('span', { className: 'gbs-branch-item-name' }, branch),
+                        switching === branch ? h(TabSpinner) : branch === current ? h(CheckIcon) : null,
+                      ),
+                    ),
+                  ),
+          h(
+            'button',
+            { type: 'button', className: 'gbs-branch-refresh', onClick: onRetry, disabled: status === 'loading' },
+            t('refreshBranches'),
+          ),
+          createOpen
+            ? h(
+                'div',
+                { className: 'gbs-branch-create' },
+                h('input', {
+                  type: 'text',
+                  value: name,
+                  placeholder: t('newBranchPlaceholder'),
+                  'aria-label': t('newBranchPlaceholder'),
+                  autoFocus: true,
+                  onChange: event => setName(event.target.value),
+                  onKeyDown: event => {
+                    if (event.key === 'Enter' && name.trim().length > 0 && !creating) onCreate(name.trim())
+                    if (event.key === 'Escape') {
+                      setCreateOpen(false)
+                      setName('')
+                    }
+                  },
+                }),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    disabled: creating || name.trim().length === 0,
+                    onClick: () => {
+                      if (name.trim().length > 0 && !creating) onCreate(name.trim())
+                    },
+                  },
+                  creating ? t('creating') : t('create'),
+                ),
+              )
+            : h(
+                'button',
+                { type: 'button', className: 'gbs-branch-new', onClick: () => setCreateOpen(true) },
+                '+ ' + t('createBranch'),
+              ),
+          actionError
+            ? h('div', { className: 'gbs-servers-error' }, t('checkoutFailed', { message: truncateText(errorMessage(actionError), 200) }))
+            : null,
+        ),
+        document.body,
+      )
+    }
+
     function BranchSidebarTab(props) {
       const t = typeof props.t === 'function' ? props.t : (key) => key
       const sessionId = props.sessionId ?? props.scope?.sessionId
@@ -1200,8 +1341,7 @@ window.__ModuleLoader__.load({
       const [actionError, setActionError] = React.useState(null)
       const [collapsed, setCollapsed] = React.useState({})
       const [creating, setCreating] = React.useState(false)
-      const [createMode, setCreateMode] = React.useState(false)
-      const [newBranch, setNewBranch] = React.useState('')
+      const [branchAnchor, setBranchAnchor] = React.useState(null)
       const [selectedServer, setSelectedServer] = React.useState(null)
       const [serverMenu, setServerMenu] = React.useState(null)
       const [servers, setServers] = React.useState([])
@@ -1289,10 +1429,10 @@ window.__ModuleLoader__.load({
         }
       }, [openRoot, branchReloadKey, sessionId, callHost])
 
-      const toggle = React.useCallback(repository => {
+      const toggle = React.useCallback((repository, event) => {
         setActionError(null)
-        setCreateMode(false)
-        setNewBranch('')
+        const rect = event?.currentTarget?.getBoundingClientRect?.() ?? null
+        setBranchAnchor(rect)
         setOpenRoot(current => (current === repository.root ? null : repository.root))
       }, [])
 
@@ -1368,28 +1508,29 @@ window.__ModuleLoader__.load({
         [openRoot, switching, callHost, sessionId],
       )
 
-      const createBranch = React.useCallback(async () => {
-        const name = newBranch.trim()
-        if (!openRoot || creating || name.length === 0) return
-        setCreating(true)
-        setActionError(null)
-        try {
-          const result = await callHost('createBranch', { sessionId, root: openRoot, name })
-          if (result && result.ok) {
-            setRepositories(readRepositories(result.value))
-            setStatus('ready')
-            setOpenRoot(null)
-            setCreateMode(false)
-            setNewBranch('')
-          } else {
-            setActionError(result?.error ?? { message: 'The Host returned no result.' })
+      const createBranch = React.useCallback(
+        async nameArg => {
+          const name = typeof nameArg === 'string' ? nameArg.trim() : ''
+          if (!openRoot || creating || name.length === 0) return
+          setCreating(true)
+          setActionError(null)
+          try {
+            const result = await callHost('createBranch', { sessionId, root: openRoot, name })
+            if (result && result.ok) {
+              setRepositories(readRepositories(result.value))
+              setStatus('ready')
+              setOpenRoot(null)
+            } else {
+              setActionError(result?.error ?? { message: 'The Host returned no result.' })
+            }
+          } catch (error) {
+            setActionError({ message: errorMessage(error) })
+          } finally {
+            setCreating(false)
           }
-        } catch (error) {
-          setActionError({ message: errorMessage(error) })
-        } finally {
-          setCreating(false)
-        }
-      }, [openRoot, creating, newBranch, callHost, sessionId])
+        },
+        [openRoot, creating, callHost, sessionId],
+      )
 
       const filtered = React.useMemo(() => {
         const value = query.trim().toLowerCase()
@@ -1514,107 +1655,16 @@ window.__ModuleLoader__.load({
                         type: 'button',
                         className: 'gbs-row gbs-branch-row' + (open ? ' is-open' : ''),
                         title: full,
-                        'aria-haspopup': 'menu',
+                        'aria-haspopup': 'dialog',
                         'aria-expanded': open ? 'true' : 'false',
                         'aria-label': t('switchBranchFor', { repo: repository.name, branch: full }),
-                        onClick: () => toggle(repository),
+                        'data-branch-anchor': 'true',
+                        onClick: event => toggle(repository, event),
                       },
                       h('span', { className: 'gbs-row-icon' }, h(BranchGlyph, { size: 16 })),
                       h('span', { className: 'gbs-row-text' }, label),
                       h(Chevron),
                     ),
-                    open
-                      ? h(
-                          'div',
-                          { className: 'gbs-tab-branches' },
-                          h('div', { className: 'gbs-branch-title' }, t('localBranches')),
-                          h(
-                            'div',
-                            { className: 'gbs-tab-search' },
-                            h('input', {
-                              type: 'text',
-                              value: query,
-                              placeholder: t('searchBranches'),
-                              'aria-label': t('searchBranches'),
-                              onChange: event => setQuery(event.target.value),
-                            }),
-                          ),
-                          branches.status === 'loading'
-                            ? h('div', { className: 'gbs-tab-note', role: 'status' }, t('loadingBranches'))
-                            : branches.status === 'error'
-                              ? h('div', { className: 'gbs-tab-error', role: 'alert' }, t('branchesFailed', { message: truncateText(errorMessage(branches.error), 200) }))
-                              : filtered.length === 0
-                                ? h('div', { className: 'gbs-tab-note' }, branches.list.length === 0 ? t('noLocalBranches') : t('noMatchingBranches'))
-                                : h(
-                                    'div',
-                                    { className: 'gbs-tab-menu', role: 'menu', 'aria-label': t('localBranches') },
-                                    filtered.map(name => {
-                                      const current = name === repository.branch
-                                      return h(
-                                        'button',
-                                        {
-                                          key: name,
-                                          type: 'button',
-                                          role: 'menuitemradio',
-                                          'aria-checked': current ? 'true' : 'false',
-                                          'aria-disabled': switching !== null ? 'true' : undefined,
-                                          className: 'gbs-tab-item',
-                                          title: name,
-                                          onClick: () => {
-                                            if (switching === null) choose(name)
-                                          },
-                                        },
-                                        h(BranchGlyph, { size: 14 }),
-                                        h('span', { className: 'gbs-tab-item-name' }, name),
-                                        switching === name ? h(TabSpinner) : current ? h(CheckIcon) : null,
-                                      )
-                                    }),
-                                  ),
-                          switching !== null ? h('div', { className: 'gbs-tab-note', role: 'status' }, t('switchingTo', { branch: switching })) : null,
-                          actionError
-                            ? h('div', { className: 'gbs-tab-error', role: 'alert' }, t('checkoutFailed', { message: truncateText(errorMessage(actionError), 200) }))
-                            : null,
-                          h(
-                            'div',
-                            { className: 'gbs-tab-search' },
-                            h('button', { type: 'button', className: 'gbs-tab-retry', onClick: () => setBranchReloadKey(key => key + 1) }, t('refreshBranches')),
-                          ),
-                          createMode
-                            ? h(
-                                'div',
-                                { className: 'gbs-branch-create' },
-                                h('input', {
-                                  type: 'text',
-                                  value: newBranch,
-                                  placeholder: t('newBranchPlaceholder'),
-                                  'aria-label': t('newBranchPlaceholder'),
-                                  autoFocus: true,
-                                  onChange: event => setNewBranch(event.target.value),
-                                  onKeyDown: event => {
-                                    if (event.key === 'Enter') createBranch()
-                                    if (event.key === 'Escape') {
-                                      setCreateMode(false)
-                                      setNewBranch('')
-                                    }
-                                  },
-                                }),
-                                h(
-                                  'button',
-                                  { type: 'button', disabled: creating || newBranch.trim().length === 0, onClick: createBranch },
-                                  creating ? t('creating') : t('create'),
-                                ),
-                              )
-                            : h(
-                                'button',
-                                {
-                                  type: 'button',
-                                  className: 'gbs-branch-new',
-                                  onClick: () => setCreateMode(true),
-                                },
-                                '+ ' + t('createBranch'),
-                              ),
-                        )
-                      : null,
                     h(
                       'button',
                       {
@@ -1651,6 +1701,23 @@ window.__ModuleLoader__.load({
               busy: serverBusy,
               onSelect: selectServer,
               onClose: () => setServerMenu(null),
+            })
+          : null,
+        openRoot
+          ? h(BranchPicker, {
+              anchor: branchAnchor,
+              t,
+              branches: branches.list,
+              status: branches.status,
+              error: branches.error,
+              switching,
+              current: repositories.find(repository => repository.root === openRoot)?.branch ?? null,
+              actionError,
+              creating,
+              onChoose: choose,
+              onCreate: createBranch,
+              onRetry: () => setBranchReloadKey(key => key + 1),
+              onClose: () => setOpenRoot(null),
             })
           : null,
       )

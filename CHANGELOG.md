@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- Turn the branch picker into a floating card like the server menu: it overlays the panel, has a
+  search box, branch glyphs, the current-branch check, a refresh action, and **+ 新建分支**; the
+  branch row no longer expands the list in place.
+
 ## 1.6.1
 
 - Fix `git status --porcelain -z` parsing: the NUL separator was a literal `\0` string, so file
