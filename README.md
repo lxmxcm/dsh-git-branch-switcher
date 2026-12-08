@@ -1,9 +1,9 @@
 # Git branch switcher
 
-A minimal multi-root Git branch switcher for DeepSeek Harness. It adds a **Git branches**
-(Git 分支管理) tab to the native right sidebar through `dsh-better-sidebar`, lists each Git
-repository in the current session's writable workspace roots with its current branch, and switches a
-local branch when one is chosen. The composer row is no longer mounted.
+A minimal multi-root Git branch switcher for DeepSeek Harness. It registers a **Git branches**
+(Git 分支管理) tab in the native right sidebar and contributes a matching card to the host start
+page, lists each Git repository in the current session's writable workspace roots with its current
+branch, and switches a local branch when one is chosen. The composer row is no longer mounted.
 
 ## What it shows
 
@@ -19,13 +19,14 @@ by the current branch. A detached HEAD shows `detached <short-hash>`; a reposito
 shows `no commits`. Long repository and branch names truncate with an ellipsis; hovering either one
 shows the full value.
 
-## Right sidebar tab
+## Right sidebar tab and start page card
 
-The plugin registers exactly one tab with `dsh-better-sidebar`'s public
-`ctx.betterSidebar.registerTab` API; no file of that package is modified. The tab is titled
-**Git 分支管理** (Git branches) and opens once automatically on the first load; afterwards open it
-from the right sidebar's **+** menu. Client plugins load at startup, so reload the page after
-installing or updating this plugin.
+The plugin registers one native right-sidebar tab through the host's
+`ctx.sidebarRightTabs` service and contributes a guide card for the host start page. The card is
+titled **Git 分支管理** and appears in the right sidebar's **开始** page (first, by `order`); clicking
+it opens the tab, which lists the repositories. The tab is available in the right sidebar's add
+menu as usual. Client plugins load at startup, so reload the page after installing or updating this
+plugin.
 
 The tab is the plugin's only UI: the composer row is not mounted.
 
@@ -72,9 +73,9 @@ See [CHANGELOG.md](CHANGELOG.md) for the change history.
 
 ## Requirements
 
-The sidebar tab needs `dsh-better-sidebar` (the `betterSidebar` client service). The Host half needs
-the `connection` service (the web application ships it), the `sessions` service, and optionally the
-multi-root workspace registry (`multiRootRegistry`) for attached directories and the
-`workspaceRegistry` for the opt-in `scope: all`. Without them it still shows the session's own
+The right-sidebar tab needs the host's `sidebarRightTabs` service (part of the web application's
+right sidebar). The Host half needs the `connection` service (the web application ships it), the
+`sessions` service, and optionally the multi-root workspace registry (`multiRootRegistry`) for
+attached directories and the `workspaceRegistry` for the opt-in `scope: all`. Without them it still shows the session's own
 working directory. The Git executable is resolved from `PATH`, with a fallback lookup through
 `ctx.subprocess`.

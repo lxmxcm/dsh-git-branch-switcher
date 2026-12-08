@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Register the switcher as a native right-sidebar tab through the host's `sidebarRightTabs` API and
+  contribute a **Git 分支管理** card to the host start page, instead of depending on
+  `dsh-better-sidebar`'s service.
+- The start page card is ordered first so it is visible without opening the add menu.
+
 ## 1.2.0
 
 - Move the switcher to a native right-sidebar tab titled **Git 分支管理** and remove the composer

@@ -1,12 +1,12 @@
 /**
  * Browser half of the minimal multi-root Git branch switcher.
  *
- * It registers one tab in the native right sidebar through
- * `dsh-better-sidebar`'s `ctx.betterSidebar` service. The tab lists every Git
- * repository this Host reports for the session's multi-root workspace as
- * `repo (branch)` chips and opens a local-branch menu on click. All reads and
- * the switch itself go through the Host half over the Connection RPC channel
- * `/git-branch-switcher`; the page never runs Git.
+ * It registers one native right-sidebar tab with the host's
+ * `sidebarRightTabs` service and contributes a guide card for the start page.
+ * The tab lists every Git repository this Host reports for the session's
+ * multi-root workspace as `repo (branch)` chips and opens a local-branch menu
+ * on click. All reads and the switch itself go through the Host half over the
+ * Connection RPC channel `/git-branch-switcher`; the page never runs Git.
  */
 window.__ModuleLoader__.load({
   id: '@local/git-branch-switcher',
@@ -935,7 +935,7 @@ window.__ModuleLoader__.load({
 
     function BranchSidebarTab(props) {
       const t = typeof props.t === 'function' ? props.t : (key) => key
-      const sessionId = props.scope?.sessionId
+      const sessionId = props.sessionId ?? props.scope?.sessionId
       const callHost = props.callHost
       const [status, setStatus] = React.useState('idle')
       const [repositories, setRepositories] = React.useState([])
@@ -1185,8 +1185,46 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'gbs-tab' }, h('style', { key: 'gbs-tab-style' }, TAB_CSS), header, body)
     }
 
+    function readCurrentSessionId() {
+      try {
+        const raw = window.localStorage.getItem('dsh.sessions.current')
+        if (!raw) return undefined
+        const parsed = JSON.parse(raw)
+        const id = parsed?.sessionId
+        return typeof id === 'string' && id.length > 0 ? id : undefined
+      } catch {
+        return undefined
+      }
+    }
+
+    function useCurrentSessionId() {
+      const [sessionId, setSessionId] = React.useState(readCurrentSessionId)
+      React.useEffect(() => {
+        const update = () =>
+          setSessionId(previous => {
+            const next = readCurrentSessionId()
+            return next === previous ? previous : next
+          })
+        update()
+        const timer = window.setInterval(update, 1000)
+        window.addEventListener('focus', update)
+        return () => {
+          window.clearInterval(timer)
+          window.removeEventListener('focus', update)
+        }
+      }, [])
+      return sessionId
+    }
+
+    function BranchBody(props) {
+      const currentSessionId = useCurrentSessionId()
+      const sessionId =
+        typeof props.sessionId === 'string' && props.sessionId.length > 0 ? props.sessionId : currentSessionId
+      return h(BranchSidebarTab, { ...props, sessionId, callHost: props.callHost, t: props.t })
+    }
+
     return {
-      inject: ['connection', 'locale', 'slots', 'betterSidebar'],
+      inject: ['connection', 'locale', 'slots', 'sidebarRightTabs'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, dictionaries), 'git-branch-switcher: dictionaries')
         const callHost = (endpoint, payload, signal) =>
@@ -1200,51 +1238,33 @@ window.__ModuleLoader__.load({
                 return template.replace(/\{(\w+)\}/g, (match, name) => String(params[name] ?? match))
               }
 
-        const betterSidebar = ctx.betterSidebar
-          ctx.effect(
-            () =>
-              betterSidebar.registerTab({
-                id: TAB_ID,
-                title: () => boundT('panelTitle'),
-                description: () => boundT('tabDescription'),
-                icon: size => h(BranchGlyph, { size }),
-                order: 30,
-                single: true,
-                component: props => h(BranchSidebarTab, { ...props, callHost, t: boundT }),
-              }),
-            'git-branch-switcher: sidebar tab',
-          )
+        const TAB_TYPE_ID = '@local/git-branch-switcher'
 
-          const AUTO_KEY = 'git-branch-switcher:tab-auto-opened-v3'
-          let attempted = false
-          const openOnce = () => {
-            if (attempted) return
-            let snapshot
-            try {
-              snapshot = betterSidebar.getSnapshot()
-            } catch {
-              return
-            }
-            if (!snapshot || !snapshot.sessionId) return
-            attempted = true
-            try {
-              if (window.localStorage.getItem(AUTO_KEY) === '1') return
-            } catch {
-              // Storage unavailable: still offer the tab through the + menu.
-            }
-            try {
-              betterSidebar.openTab({ type: TAB_ID, title: boundT('panelTitle') })
-              try {
-                window.localStorage.setItem(AUTO_KEY, '1')
-              } catch {
-                // Ignore a storage refusal.
-              }
-            } catch {
-              // The + menu still offers the tab.
-            }
-          }
-          openOnce()
-        ctx.effect(() => betterSidebar.subscribeState(openOnce), 'git-branch-switcher: auto-open tab')
+        ctx.effect(
+          () =>
+            ctx.sidebarRightTabs.register({
+              id: TAB_TYPE_ID,
+              kind: 'git-branches',
+              title: () => boundT('panelTitle'),
+              guide: [
+                {
+                  id: 'branches',
+                  order: -50,
+                  title: () => boundT('panelTitle'),
+                  description: () => boundT('panelSubtitle'),
+                  icon: props => h(BranchGlyph, { size: props?.size ?? 20 }),
+                },
+              ],
+            }),
+          'git-branch-switcher: native right sidebar tab',
+        )
+
+        ctx.slots.inject('sidebar.right.pane.tab', () =>
+          ctx.slots.register(
+            { name: 'sidebar.right.pane.tab', key: TAB_TYPE_ID },
+            props => h(BranchBody, { ...props, callHost, t: boundT }),
+          ),
+        )
       },
     }
   },
