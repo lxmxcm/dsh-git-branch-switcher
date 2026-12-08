@@ -1,11 +1,11 @@
 /**
  * Browser half of the minimal multi-root Git branch switcher.
  *
- * It registers one entry in `conversation.input.dock` (the full-width row
- * above the composer card). The entry lists every Git repository this Host
- * reports for the session's multi-root workspace as `repo (branch)` chips and
- * opens a local-branch menu on click. All reads and the switch itself go
- * through the Host half over the Connection RPC channel
+ * It registers one tab in the native right sidebar through
+ * `dsh-better-sidebar`'s `ctx.betterSidebar` service. The tab lists every Git
+ * repository this Host reports for the session's multi-root workspace as
+ * `repo (branch)` chips and opens a local-branch menu on click. All reads and
+ * the switch itself go through the Host half over the Connection RPC channel
  * `/git-branch-switcher`; the page never runs Git.
  */
 window.__ModuleLoader__.load({
@@ -38,6 +38,8 @@ window.__ModuleLoader__.load({
         retryHint: 'Retry reading Git information',
         tabTitle: 'Branches',
         tabDescription: 'Switch local branches for the workspace repositories.',
+        panelTitle: 'Git branches',
+        panelSubtitle: 'Writable repositories in the current session workspace directory.',
         noRepositories: 'No Git repositories in this workspace.',
         searchBranches: 'Filter branches',
         noMatchingBranches: 'No matching branches',
@@ -60,6 +62,8 @@ window.__ModuleLoader__.load({
         retryHint: '重试读取 Git 信息',
         tabTitle: '分支',
         tabDescription: '切换工作区中各仓库的本地分支。',
+        panelTitle: 'Git 分支管理',
+        panelSubtitle: '当前会话工作区目录中可读写的仓库。',
         noRepositories: '当前工作区没有可显示的 Git 仓库。',
         searchBranches: '筛选分支',
         noMatchingBranches: '没有匹配的分支',
@@ -1049,7 +1053,7 @@ window.__ModuleLoader__.load({
       const header = h(
         'div',
         { className: 'gbs-tab-head' },
-        h('span', { className: 'gbs-tab-title' }, t('tabTitle')),
+        h('span', { className: 'gbs-tab-title' }, t('panelTitle')),
         h(
           'button',
           {
@@ -1196,26 +1200,13 @@ window.__ModuleLoader__.load({
                 return template.replace(/\{(\w+)\}/g, (match, name) => String(params[name] ?? match))
               }
 
-        ctx.slots.inject('conversation.input.dock', () =>
-          ctx.slots.register(
-            {
-              name: 'conversation.input.dock',
-              id: 'git-branch-switcher',
-              order: 20,
-              locale: NS,
-              inject: () => ({ callHost }),
-            },
-            GitBranchSwitcher,
-          ),
-        )
-
         ctx.inject(['betterSidebar'], betterCtx => {
           const betterSidebar = betterCtx.betterSidebar
           betterCtx.effect(
             () =>
               betterSidebar.registerTab({
                 id: TAB_ID,
-                title: () => boundT('tabTitle'),
+                title: () => boundT('panelTitle'),
                 description: () => boundT('tabDescription'),
                 icon: size => h(BranchGlyph, { size }),
                 order: 30,
@@ -1225,7 +1216,7 @@ window.__ModuleLoader__.load({
             'git-branch-switcher: sidebar tab',
           )
 
-          const AUTO_KEY = 'git-branch-switcher:tab-auto-opened-v2'
+          const AUTO_KEY = 'git-branch-switcher:tab-auto-opened-v3'
           let attempted = false
           const openOnce = () => {
             if (attempted) return
@@ -1243,7 +1234,7 @@ window.__ModuleLoader__.load({
               // Storage unavailable: still offer the tab through the + menu.
             }
             try {
-              betterSidebar.openTab({ type: TAB_ID, title: boundT('tabTitle') })
+              betterSidebar.openTab({ type: TAB_ID, title: boundT('panelTitle') })
               try {
                 window.localStorage.setItem(AUTO_KEY, '1')
               } catch {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Move the switcher to a native right-sidebar tab titled **Git 分支管理** and remove the composer
+  row. The tab is registered through `dsh-better-sidebar`'s public `registerTab` API and opens once
+  automatically on the first load.
+- Keep the read-write filter: only the session's main working directory and attached directories
+  marked read-write or follow-the-session are listed.
+
 ## 1.1.0
 
 - Add an optional **Branches** (分支) tab to the `dsh-better-sidebar` sidebar workbench, listing the
