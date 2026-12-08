@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Add an optional **Branches** (分支) tab to the `dsh-better-sidebar` sidebar workbench, listing the
+  same repositories with an inline branch menu. It is registered by this plugin through the public
+  `registerTab` API; no file of the sidebar package is modified. The composer row remains.
+- Add this changelog.
+
 ## 1.0.0
 
 - Add the DSH Git branch switcher bundle: a concise row above the composer with one chip per
