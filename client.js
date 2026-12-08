@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
         switchingTo: 'Switching to {branch}…',
         branchesFailed: 'Could not read branches: {message}',
         checkoutFailed: 'Branch switch failed: {message}',
+        diffFailed: 'Failed to read the diff: {message}',
         unavailable: 'Git unavailable',
         unavailableHint: 'Git branch information is unavailable: {message}',
         detachedHead: 'Detached HEAD at {hash}',
@@ -86,6 +87,7 @@ window.__ModuleLoader__.load({
         switchingTo: '正在切换到 {branch}…',
         branchesFailed: '无法读取分支：{message}',
         checkoutFailed: '切换分支失败：{message}',
+        diffFailed: '读取改动失败：{message}',
         unavailable: 'Git 不可用',
         unavailableHint: '无法获取 Git 分支信息：{message}',
         detachedHead: '游离 HEAD（{hash}）',
@@ -1984,7 +1986,7 @@ window.__ModuleLoader__.load({
             diffStatus === 'loading'
               ? h('div', { className: 'gbs-changes-note' }, t('loadingBranches'))
               : diffStatus === 'error'
-                ? h('div', { className: 'gbs-changes-error' }, t('checkoutFailed', { message: truncateText(errorMessage(diffError), 200) }))
+                ? h('div', { className: 'gbs-changes-error' }, t('diffFailed', { message: truncateText(errorMessage(diffError), 200) }))
                 : diff?.binary
                   ? h('div', { className: 'gbs-changes-note' }, t('diffBinary'))
                   : diffLines.length === 0

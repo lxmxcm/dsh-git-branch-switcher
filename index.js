@@ -414,8 +414,8 @@ async function readBranches(ctx, sessionId, requested, config, signal) {
 /** A repository-relative path from the UI, or `undefined`. */
 function safeRelativePath(value) {
   if (typeof value !== 'string' || value.length === 0 || value.length > MAX_PATH_LENGTH) return undefined
-  if (value.startsWith('/') || value.includes('\\0')) return undefined
-  const normalized = value.replace(/\\\\/g, '/')
+  if (value.startsWith('/') || value.includes('\0')) return undefined
+  const normalized = value.replace(/\\/g, '/')
   if (normalized.split('/').some(segment => segment === '..')) return undefined
   return normalized
 }
@@ -450,7 +450,7 @@ async function currentBranchName(ctx, root, signal) {
 async function readChangesDetail(ctx, sessionId, requested, config, signal) {
   const root = authorizeRoot(ctx, sessionId, requested, config)
   const status = await gitText(ctx, ['status', '--porcelain=v1', '-z'], root, signal)
-  const tokens = status.split('\\0')
+  const tokens = status.split('\0')
   const files = []
   for (let index = 0; index < tokens.length; index += 1) {
     const entry = tokens[index]
@@ -531,7 +531,7 @@ async function pushChanges(ctx, sessionId, requested, config, signal) {
 
 async function createBranch(ctx, sessionId, requested, name, config, signal) {
   const text = typeof name === 'string' ? name.trim() : ''
-  if (text.length === 0 || text.length > MAX_BRANCH_LENGTH || text.startsWith('-') || /\\s/.test(text)) {
+  if (text.length === 0 || text.length > MAX_BRANCH_LENGTH || text.startsWith('-') || /\s/.test(text)) {
     throw new RequestError('invalid-request', 'A branch name without whitespace is required.')
   }
   const root = authorizeRoot(ctx, sessionId, requested, config)
@@ -541,7 +541,7 @@ async function createBranch(ctx, sessionId, requested, name, config, signal) {
     } catch (error) {
       if (isAbort(error)) throw error
       const detail = error instanceof RequestError ? error.message : ''
-      if (!/\\bis not a git command\\b|\\bunknown subcommand\\b/i.test(detail)) throw error
+      if (!/\bis not a git command\b|\bunknown subcommand\b/i.test(detail)) throw error
       await gitText(ctx, ['checkout', '-b', text], root, signal)
     }
     return readState(ctx, sessionId, config, signal)

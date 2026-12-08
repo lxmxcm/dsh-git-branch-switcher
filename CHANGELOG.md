@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.1
+
+- Fix `git status --porcelain -z` parsing: the NUL separator was a literal `\0` string, so file
+  paths were concatenated with `\x00` and `git diff` failed with "must be a string without null
+  bytes". Paths, staging groups, and per-file diffs are correct now.
+- Fix the same escaping in the relative-path guard, the Windows backslash normalization, the branch
+  whitespace check, and the Git-version fallback regex.
+- Label a failed diff as "读取改动失败" instead of a branch-switch failure.
+
 ## 1.6.0
 
 - The change row now opens the Git changes tab and auto-selects the first changed file, so its diff
