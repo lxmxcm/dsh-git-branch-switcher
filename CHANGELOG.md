@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0
+
+- The change row now opens the Git changes tab and auto-selects the first changed file, so its diff
+  appears immediately in the right sidebar.
+- **本地** no longer opens the Git changes tab: it opens a server menu listing **本地** and the saved
+  Remote servers, and switches the Session's server selection through the Remote servers route.
+- The branch picker keeps its search, branch glyphs, and **+ 新建分支**.
+
 ## 1.5.0
 
 - Make the change, **本地**, and **提交或推送** rows open a **Git changes** tab in the right sidebar:

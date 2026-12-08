@@ -71,6 +71,8 @@ window.__ModuleLoader__.load({
         newBranchPlaceholder: 'New branch name',
         create: 'Create',
         creating: 'Creating…',
+        serversTitle: 'Servers',
+        serversEmpty: 'No saved remote servers.',
         noRepositories: 'No Git repositories in this workspace.',
         searchBranches: 'Search branches',
         noMatchingBranches: 'No matching branches',
@@ -126,6 +128,8 @@ window.__ModuleLoader__.load({
         newBranchPlaceholder: '新分支名',
         create: '创建',
         creating: '创建中…',
+        serversTitle: '服务器',
+        serversEmpty: '还没有保存的远程服务器。',
         noRepositories: '当前工作区没有可显示的 Git 仓库。',
         searchBranches: '搜索分支',
         noMatchingBranches: '没有匹配的分支',
@@ -462,6 +466,34 @@ window.__ModuleLoader__.load({
 
     function isAbortError(error) {
       return error?.name === 'AbortError' || error?.code === 'ABORT_ERR'
+    }
+
+    async function callRemoteServers(endpoint, payload) {
+      let response
+      try {
+        response = await fetch('/remote-servers-api', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ endpoint, payload: payload ?? {} }),
+        })
+      } catch (error) {
+        throw new Error(error instanceof Error ? error.message : String(error))
+      }
+      let envelope
+      try {
+        envelope = await response.json()
+      } catch {
+        throw new Error(`Remote servers route failed (${response.status})`)
+      }
+      if (envelope === null || typeof envelope !== 'object' || envelope.ok !== true) {
+        const message =
+          envelope !== null && typeof envelope === 'object' && envelope.error !== undefined
+            ? String(envelope.error.message ?? '')
+            : ''
+        throw new Error(message === '' ? `Remote servers route failed (${response.status})` : message)
+      }
+      return envelope.value
     }
 
     /** Validate the Host state payload down to the fields this view renders. */
@@ -976,6 +1008,16 @@ window.__ModuleLoader__.load({
       .gbs-branch-create input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; outline: none; }
       .gbs-branch-create button { height: 26px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; cursor: pointer; }
       .gbs-branch-create button:disabled { opacity: .5; cursor: default; }
+      .gbs-servers { display: flex; flex-direction: column; max-height: 360px; overflow: auto; padding: 6px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 12px 28px rgba(0, 0, 0, .18); color: var(--dsw-alias-label-primary); font-size: 12px; }
+      .gbs-servers-title { padding: 4px 6px 6px; color: var(--dsw-alias-label-tertiary); font-size: 11px; font-weight: 600; letter-spacing: .04em; }
+      .gbs-server-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+      .gbs-server-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .gbs-server-item.is-current { color: var(--dsw-alias-brand-primary); font-weight: 600; }
+      .gbs-server-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; border-radius: 5px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
+      .gbs-server-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-server-host { color: var(--dsw-alias-label-tertiary); font-size: 10px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-servers-note { padding: 8px 6px; color: var(--dsw-alias-label-tertiary); }
+      .gbs-servers-error { padding: 6px; color: var(--dsw-alias-label-error); white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; }
       @keyframes gbs-tab-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { .gbs-tab-spin { animation-duration: 2000ms; } }
       .gbs-ws { display: flex; flex-direction: column; padding: 8px 2px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -1062,6 +1104,84 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function ServerIcon() {
+      return h(
+        'svg',
+        { width: 14, height: 14, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true', focusable: 'false' },
+        h('rect', { x: 3.5, y: 3.5, width: 13, height: 5.5, rx: 1.2, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('rect', { x: 3.5, y: 11, width: 13, height: 5.5, rx: 1.2, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('circle', { cx: 6.2, cy: 6.25, r: 0.9, fill: 'currentColor' }),
+        h('circle', { cx: 6.2, cy: 13.75, r: 0.9, fill: 'currentColor' }),
+      )
+    }
+
+    function RemoteServerMenu(props) {
+      const { t, anchor, servers, status, error, selected, busy, onSelect, onClose } = props
+      const ref = React.useRef(null)
+      React.useEffect(() => {
+        const onDown = event => {
+          if (ref.current && ref.current.contains(event.target)) return
+          if (event.target.closest?.('[data-server-anchor]')) return
+          onClose()
+        }
+        const onKey = event => {
+          if (event.key === 'Escape') onClose()
+        }
+        document.addEventListener('mousedown', onDown, true)
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('mousedown', onDown, true)
+          document.removeEventListener('keydown', onKey)
+        }
+      }, [onClose])
+      const width = 300
+      const left = Math.max(8, Math.min(anchor?.left ?? 8, window.innerWidth - width - 8))
+      const top = anchor ? Math.min(anchor.bottom + 6, window.innerHeight - 80) : 8
+      return createPortal(
+        h(
+          'div',
+          { ref, className: 'gbs-servers', style: { position: 'fixed', top, left, width, zIndex: 2147483000 }, role: 'dialog', 'aria-label': t('serversTitle') },
+          h('div', { className: 'gbs-servers-title' }, t('serversTitle')),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'gbs-server-item' + (selected === null ? ' is-current' : ''),
+              onClick: () => onSelect(''),
+              disabled: busy !== null,
+            },
+            h('span', { className: 'gbs-server-icon' }, h(MonitorIcon)),
+            h('span', { className: 'gbs-server-name' }, t('local')),
+            selected === null ? h(CheckIcon) : null,
+          ),
+          status === 'loading'
+            ? h('div', { className: 'gbs-servers-note' }, t('loadingBranches'))
+            : status === 'error'
+              ? h('div', { className: 'gbs-servers-error' }, truncateText(errorMessage(error), 200))
+              : servers.length === 0
+                ? h('div', { className: 'gbs-servers-note' }, t('serversEmpty'))
+                : servers.map(server =>
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        key: server.id,
+                        className: 'gbs-server-item' + (selected?.id === server.id ? ' is-current' : ''),
+                        title: server.host ? `${server.username ?? ''}@${server.host}` : server.label ?? server.id,
+                        onClick: () => onSelect(server.id),
+                        disabled: busy !== null,
+                      },
+                      h('span', { className: 'gbs-server-icon' }, h(ServerIcon)),
+                      h('span', { className: 'gbs-server-name' }, server.label || server.host || server.id),
+                      h('span', { className: 'gbs-server-host' }, server.host ?? ''),
+                      selected?.id === server.id ? h(CheckIcon) : null,
+                    ),
+                  ),
+        ),
+        document.body,
+      )
+    }
+
     function BranchSidebarTab(props) {
       const t = typeof props.t === 'function' ? props.t : (key) => key
       const sessionId = props.sessionId ?? props.scope?.sessionId
@@ -1080,6 +1200,12 @@ window.__ModuleLoader__.load({
       const [creating, setCreating] = React.useState(false)
       const [createMode, setCreateMode] = React.useState(false)
       const [newBranch, setNewBranch] = React.useState('')
+      const [selectedServer, setSelectedServer] = React.useState(null)
+      const [serverMenu, setServerMenu] = React.useState(null)
+      const [servers, setServers] = React.useState([])
+      const [serversStatus, setServersStatus] = React.useState('idle')
+      const [serversError, setServersError] = React.useState(null)
+      const [serverBusy, setServerBusy] = React.useState(null)
 
       React.useEffect(() => {
         if (!sessionId) {
@@ -1114,6 +1240,19 @@ window.__ModuleLoader__.load({
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [sessionId, reloadKey, callHost])
+
+      React.useEffect(() => {
+        if (!sessionId) return
+        let cancelled = false
+        callRemoteServers('selected', { sessionId })
+          .then(value => {
+            if (!cancelled) setSelectedServer(value?.selection ?? null)
+          })
+          .catch(() => {})
+        return () => {
+          cancelled = true
+        }
+      }, [sessionId])
 
       React.useEffect(() => {
         if (!openRoot) {
@@ -1158,6 +1297,50 @@ window.__ModuleLoader__.load({
       const toggleCollapsed = React.useCallback(root => {
         setCollapsed(current => ({ ...current, [root]: !current[root] }))
       }, [])
+
+      const openServerMenu = React.useCallback(
+        async event => {
+          if (serverMenu) {
+            setServerMenu(null)
+            return
+          }
+          const rect = event?.currentTarget?.getBoundingClientRect?.() ?? null
+          setServerMenu({ rect })
+          setServersStatus('loading')
+          setServersError(null)
+          try {
+            const [state, selected] = await Promise.all([
+              callRemoteServers('state'),
+              sessionId ? callRemoteServers('selected', { sessionId }).catch(() => null) : Promise.resolve(null),
+            ])
+            setServers(Array.isArray(state?.servers) ? state.servers : [])
+            setSelectedServer(selected?.selection ?? null)
+            setServersStatus('ready')
+          } catch (error) {
+            setServersError({ message: errorMessage(error) })
+            setServersStatus('error')
+          }
+        },
+        [serverMenu, sessionId],
+      )
+
+      const selectServer = React.useCallback(
+        async serverId => {
+          if (!sessionId) return
+          setServerBusy(serverId)
+          setServersError(null)
+          try {
+            const value = await callRemoteServers('select', { sessionId, serverId })
+            setSelectedServer(value?.selection ?? null)
+            setServerMenu(null)
+          } catch (error) {
+            setServersError({ message: errorMessage(error) })
+          } finally {
+            setServerBusy(null)
+          }
+        },
+        [sessionId],
+      )
 
       const choose = React.useCallback(
         async branch => {
@@ -1316,13 +1499,12 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         className: 'gbs-row is-action',
-                        title: t('local'),
-                        onClick: () => {
-                          if (typeof props.openChanges === 'function') props.openChanges(repository.root, 'local', sessionId)
-                        },
+                        title: t('serversTitle'),
+                        'data-server-anchor': 'true',
+                        onClick: openServerMenu,
                       },
                       h('span', { className: 'gbs-row-icon' }, h(MonitorIcon)),
-                      h('span', { className: 'gbs-row-text' }, t('local')),
+                      h('span', { className: 'gbs-row-text' }, selectedServer?.label ?? t('local')),
                     ),
                     h(
                       'button',
@@ -1450,7 +1632,26 @@ window.__ModuleLoader__.load({
         )
       }
 
-      return h('div', { className: 'gbs-tab' }, h('style', { key: 'gbs-tab-style' }, TAB_CSS), header, body)
+      return h(
+        'div',
+        { className: 'gbs-tab' },
+        h('style', { key: 'gbs-tab-style' }, TAB_CSS),
+        header,
+        body,
+        serverMenu
+          ? h(RemoteServerMenu, {
+              anchor: serverMenu.rect,
+              t,
+              servers,
+              status: serversStatus,
+              error: serversError,
+              selected: selectedServer,
+              busy: serverBusy,
+              onSelect: selectServer,
+              onClose: () => setServerMenu(null),
+            })
+          : null,
+      )
     }
 
     function readCurrentSessionId() {
@@ -1625,6 +1826,19 @@ window.__ModuleLoader__.load({
           controller.abort()
         }
       }, [selected, sessionId, root, callHost])
+
+      const autoSelectedRef = React.useRef(false)
+      React.useEffect(() => {
+        if (autoSelectedRef.current || !changes) return
+        const files = Array.isArray(changes.files) ? changes.files : []
+        const first = files.find(file => file.unstaged) ?? files.find(file => file.staged) ?? files[0]
+        if (!first) return
+        autoSelectedRef.current = true
+        setSelected({
+          path: first.path,
+          mode: first.unstaged ? 'unstaged' : first.staged ? 'staged' : 'untracked',
+        })
+      }, [changes])
 
       const files = Array.isArray(changes?.files) ? changes.files : []
       const staged = files.filter(file => file.staged)

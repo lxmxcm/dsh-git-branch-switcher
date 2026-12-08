@@ -26,10 +26,13 @@ The plugin registers one native right-sidebar tab through the host's
 titled **Git 分支管理** and appears in the right sidebar's **开始** page (first, by `order`); clicking
 it opens the tab. The tab renders each writable repository as a collapsible workspace group with
 change statistics (`+N -M`, untracked count, or `无变更`), **本地**, the current branch, and
-**提交或推送**. The first three rows open the **Git changes** tab for that repository: staged,
-changes, and untracked groups, a per-file diff, stage/unstage (single and all), a commit-message box
-with **提交**, and **推送**. The branch row opens a picker with a search box, branch glyphs, the
-current-branch check, and **+ 新建分支** (creates and switches a local branch). The tab is available in the right sidebar's add menu as usual. Client plugins load at
+**提交或推送**. The change and **提交或推送** rows open the **Git changes** tab for that repository: staged,
+changes, and untracked groups, a per-file diff (the first changed file is selected automatically so
+the change row shows a diff at once), stage/unstage (single and all), a commit-message box with
+**提交**, and **推送**. **本地** opens a server menu listing **本地** and the saved Remote servers and
+switches the Session's server selection; the Git commands in this tab still run on the DSH Host. The
+branch row opens a picker with a search box, branch glyphs, the current-branch check, and
+**+ 新建分支** (creates and switches a local branch). The tab is available in the right sidebar's add menu as usual. Client plugins load at
 startup, so reload the page after installing or updating this plugin.
 
 The tab is the plugin's only UI: the composer row is not mounted.
