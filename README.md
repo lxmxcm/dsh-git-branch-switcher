@@ -58,6 +58,8 @@ as well, set the plugin row config in `cordis.patch.yml`:
   failed background refresh adds a retry marker after the chips.
 - The plugin stores no branch state. Disabling the plugin removes the row and changes no repository.
 
+See [CHANGELOG.md](CHANGELOG.md) for the change history.
+
 ## Requirements
 
 The Host half needs the `connection` service (the web application ships it), the `sessions` service,
