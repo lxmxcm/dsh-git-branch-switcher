@@ -1186,7 +1186,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['connection', 'locale', 'slots'],
+      inject: ['connection', 'locale', 'slots', 'betterSidebar'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, dictionaries), 'git-branch-switcher: dictionaries')
         const callHost = (endpoint, payload, signal) =>
@@ -1200,9 +1200,8 @@ window.__ModuleLoader__.load({
                 return template.replace(/\{(\w+)\}/g, (match, name) => String(params[name] ?? match))
               }
 
-        ctx.inject(['betterSidebar'], betterCtx => {
-          const betterSidebar = betterCtx.betterSidebar
-          betterCtx.effect(
+        const betterSidebar = ctx.betterSidebar
+          ctx.effect(
             () =>
               betterSidebar.registerTab({
                 id: TAB_ID,
@@ -1245,8 +1244,7 @@ window.__ModuleLoader__.load({
             }
           }
           openOnce()
-          betterCtx.effect(() => betterSidebar.subscribeState(openOnce), 'git-branch-switcher: auto-open tab')
-        })
+        ctx.effect(() => betterSidebar.subscribeState(openOnce), 'git-branch-switcher: auto-open tab')
       },
     }
   },
