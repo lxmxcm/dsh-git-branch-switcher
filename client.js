@@ -1806,7 +1806,179 @@ window.__ModuleLoader__.load({
       .gbs-changes-note { padding: 8px; color: var(--dsw-alias-label-tertiary); }
       .gbs-changes-empty { padding: 28px 16px; color: var(--dsw-alias-label-tertiary); text-align: center; line-height: 1.55; }
       .gbs-changes-notice { color: var(--dsw-alias-state-success-primary, #2f9e5f); font-size: 11px; padding: 4px 0; }
+      .gbs-diff-file { border-bottom: 1px solid var(--dsw-alias-border-l1); }
+      .gbs-diff-file-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--dsw-alias-bg-layer-2); position: sticky; top: 0; z-index: 1; }
+      .gbs-diff-file-name { font-size: 12px; font-weight: 600; white-space: nowrap; }
+      .gbs-diff-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+      .gbs-diff-stats { flex: none; display: flex; gap: 4px; font-size: 11px; }
+      .gbs-diff-add { color: var(--dsw-alias-state-success-primary, #2f9e5f); }
+      .gbs-diff-del { color: var(--dsw-alias-state-error-primary, #d9534f); }
+      .gbs-diff-check { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-brand-primary); cursor: pointer; }
+      .gbs-diff-note { padding: 8px; color: var(--dsw-alias-label-tertiary); }
+      .gbs-diff-error { padding: 8px; color: var(--dsw-alias-label-error); white-space: pre-wrap; word-break: break-word; }
+      .gbs-diff-body { max-height: 420px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.55; background: var(--dsw-alias-bg-base); }
+      .gbs-diff-hunk { padding: 4px 8px; color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-layer-1); border-top: 1px solid var(--dsw-alias-border-l1); border-bottom: 1px solid var(--dsw-alias-border-l1); }
+      .gbs-diff-row { display: grid; grid-template-columns: 44px 44px 16px minmax(0, 1fr); min-height: 1.55em; }
+      .gbs-diff-num { text-align: right; padding-right: 6px; color: var(--dsw-alias-label-tertiary); user-select: none; }
+      .gbs-diff-mark { text-align: center; color: var(--dsw-alias-label-tertiary); user-select: none; }
+      .gbs-diff-code { white-space: pre-wrap; word-break: break-word; padding-right: 8px; color: var(--dsw-alias-label-primary); }
+      .gbs-diff-row.add { background: rgba(47, 158, 95, .10); }
+      .gbs-diff-row.add .gbs-diff-code { color: var(--dsw-alias-state-success-primary, #2f9e5f); }
+      .gbs-diff-row.del { background: rgba(217, 83, 79, .10); }
+      .gbs-diff-row.del .gbs-diff-code { color: var(--dsw-alias-state-error-primary, #d9534f); }
+      .gbs-diff-meta { padding: 2px 8px; color: var(--dsw-alias-label-tertiary); }
     `
+
+    function buildDiffRows(diff, mode) {
+      if (!diff || typeof diff.diff !== 'string' || diff.diff.length === 0) {
+        return { rows: [], added: 0, removed: 0 }
+      }
+      const text = diff.diff.replace(/\r\n?/g, '\n')
+      if (mode === 'untracked') {
+        const rows = text.split('\n').map((line, index) => ({ type: 'add', old: null, new: index + 1, text: line }))
+        return { rows, added: rows.length, removed: 0 }
+      }
+      const rows = []
+      let oldNo = 0
+      let newNo = 0
+      let added = 0
+      let removed = 0
+      for (const line of text.split('\n')) {
+        if (
+          line.startsWith('diff --git ') ||
+          line.startsWith('index ') ||
+          line.startsWith('--- ') ||
+          line.startsWith('+++ ')
+        ) {
+          continue
+        }
+        const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
+        if (hunk) {
+          oldNo = Number(hunk[1])
+          newNo = Number(hunk[2])
+          rows.push({ type: 'hunk', text: line })
+          continue
+        }
+        if (line.startsWith('\\')) {
+          rows.push({ type: 'meta', text: line })
+          continue
+        }
+        if (line.startsWith('+')) {
+          rows.push({ type: 'add', old: null, new: newNo, text: line.slice(1) })
+          newNo += 1
+          added += 1
+          continue
+        }
+        if (line.startsWith('-')) {
+          rows.push({ type: 'del', old: oldNo, new: null, text: line.slice(1) })
+          oldNo += 1
+          removed += 1
+          continue
+        }
+        if (line.length === 0) continue
+        rows.push({ type: 'ctx', old: oldNo, new: newNo, text: line.slice(1) })
+        oldNo += 1
+        newNo += 1
+      }
+      return { rows, added, removed }
+    }
+
+    function DiffBlock(props) {
+      const { t, sessionId, root, file, mode, callHost, busy, revision, onStage } = props
+      const [status, setStatus] = React.useState('loading')
+      const [diff, setDiff] = React.useState(null)
+      const [error, setError] = React.useState(null)
+
+      React.useEffect(() => {
+        if (!sessionId || !root) {
+          setStatus('idle')
+          return
+        }
+        const controller = new AbortController()
+        let cancelled = false
+        setStatus('loading')
+        setError(null)
+        setDiff(null)
+        callHost('diff', { sessionId, root, path: file.path, mode }, controller.signal)
+          .then(result => {
+            if (cancelled) return
+            if (result && result.ok) {
+              setDiff(result.value)
+              setStatus('ready')
+            } else {
+              setError(result?.error ?? { message: 'The Host returned no result.' })
+              setStatus('error')
+            }
+          })
+          .catch(caught => {
+            if (cancelled || isAbortError(caught)) return
+            setError({ message: errorMessage(caught) })
+            setStatus('error')
+          })
+        return () => {
+          cancelled = true
+          controller.abort()
+        }
+      }, [sessionId, root, file.path, mode, callHost, revision])
+
+      const parsed = React.useMemo(() => buildDiffRows(diff, mode), [diff, mode])
+      const name = file.path.split('/').filter(Boolean).pop() ?? file.path
+      const checked = mode === 'staged'
+
+      return h(
+        'div',
+        { className: 'gbs-diff-file' },
+        h(
+          'div',
+          { className: 'gbs-diff-file-head' },
+          h('span', { className: 'gbs-file-code' }, (typeof file.code === 'string' ? file.code : '').trim() || '?'),
+          h('span', { className: 'gbs-diff-file-name' }, name),
+          h('span', { className: 'gbs-diff-file-path', title: file.path }, file.path),
+          status === 'ready'
+            ? h(
+                'span',
+                { className: 'gbs-diff-stats' },
+                h('span', { className: 'gbs-diff-add' }, `+${parsed.added}`),
+                h('span', { className: 'gbs-diff-del' }, `-${parsed.removed}`),
+              )
+            : h('span', { className: 'gbs-diff-stats' }, '—'),
+          h('input', {
+            type: 'checkbox',
+            className: 'gbs-diff-check',
+            checked,
+            disabled: busy,
+            onChange: () => onStage(file, checked ? 'unstage' : 'stage'),
+            'aria-label': checked ? t('unstage') : t('stage'),
+          }),
+        ),
+        status === 'loading'
+          ? h('div', { className: 'gbs-diff-note' }, t('loadingBranches'))
+          : status === 'error'
+            ? h('div', { className: 'gbs-diff-error' }, t('diffFailed', { message: truncateText(errorMessage(error), 200) }))
+            : diff?.binary
+              ? h('div', { className: 'gbs-diff-note' }, t('diffBinary'))
+              : parsed.rows.length === 0
+                ? h('div', { className: 'gbs-diff-note' }, t('diffEmpty'))
+                : h(
+                    'div',
+                    { className: 'gbs-diff-body' },
+                    parsed.rows.map((row, index) =>
+                      row.type === 'hunk'
+                        ? h('div', { className: 'gbs-diff-hunk', key: index }, row.text)
+                        : row.type === 'meta'
+                          ? h('div', { className: 'gbs-diff-meta', key: index }, row.text)
+                          : h(
+                              'div',
+                              { className: 'gbs-diff-row ' + row.type, key: index },
+                              h('span', { className: 'gbs-diff-num' }, row.old ?? ''),
+                              h('span', { className: 'gbs-diff-num' }, row.new ?? ''),
+                              h('span', { className: 'gbs-diff-mark' }, row.type === 'add' ? '+' : row.type === 'del' ? '-' : ' '),
+                              h('span', { className: 'gbs-diff-code' }, row.text.length > 0 ? row.text : ' '),
+                            ),
+                    ),
+                  ),
+      )
+    }
 
     function ChangesBody(props) {
       const t = typeof props.t === 'function' ? props.t : (key) => key
@@ -1821,10 +1993,6 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = React.useState('idle')
       const [error, setError] = React.useState(null)
       const [reloadKey, setReloadKey] = React.useState(0)
-      const [selected, setSelected] = React.useState(null)
-      const [diff, setDiff] = React.useState(null)
-      const [diffStatus, setDiffStatus] = React.useState('idle')
-      const [diffError, setDiffError] = React.useState(null)
       const [message, setMessage] = React.useState('')
       const [busy, setBusy] = React.useState(null)
       const [actionError, setActionError] = React.useState(null)
@@ -1862,53 +2030,6 @@ window.__ModuleLoader__.load({
         }
       }, [sessionId, root, reloadKey, callHost])
 
-      React.useEffect(() => {
-        if (!selected || !sessionId || !root) {
-          setDiff(null)
-          setDiffStatus('idle')
-          setDiffError(null)
-          return
-        }
-        const controller = new AbortController()
-        let cancelled = false
-        setDiffStatus('loading')
-        setDiffError(null)
-        setDiff(null)
-        callHost('diff', { sessionId, root, path: selected.path, mode: selected.mode }, controller.signal)
-          .then(result => {
-            if (cancelled) return
-            if (result && result.ok) {
-              setDiff(result.value)
-              setDiffStatus('ready')
-            } else {
-              setDiffError(result?.error ?? { message: 'The Host returned no result.' })
-              setDiffStatus('error')
-            }
-          })
-          .catch(caught => {
-            if (cancelled || isAbortError(caught)) return
-            setDiffError({ message: errorMessage(caught) })
-            setDiffStatus('error')
-          })
-        return () => {
-          cancelled = true
-          controller.abort()
-        }
-      }, [selected, sessionId, root, callHost])
-
-      const autoSelectedRef = React.useRef(false)
-      React.useEffect(() => {
-        if (autoSelectedRef.current || !changes) return
-        const files = Array.isArray(changes.files) ? changes.files : []
-        const first = files.find(file => file.unstaged) ?? files.find(file => file.staged) ?? files[0]
-        if (!first) return
-        autoSelectedRef.current = true
-        setSelected({
-          path: first.path,
-          mode: first.unstaged ? 'unstaged' : first.staged ? 'staged' : 'untracked',
-        })
-      }, [changes])
-
       const files = Array.isArray(changes?.files) ? changes.files : []
       const staged = files.filter(file => file.staged)
       const unstaged = files.filter(file => file.unstaged)
@@ -1925,8 +2046,6 @@ window.__ModuleLoader__.load({
           const result = await callHost(action, { sessionId, root, files: list.map(file => file.path) })
           if (result && result.ok) {
             setChanges(result.value)
-            setSelected(null)
-            setDiff(null)
           } else {
             setActionError(result?.error ?? { message: 'The Host returned no result.' })
           }
@@ -1947,8 +2066,6 @@ window.__ModuleLoader__.load({
           if (result && result.ok) {
             setChanges(result.value.changes)
             setMessage('')
-            setSelected(null)
-            setDiff(null)
             setNotice(t('committed'))
           } else {
             setActionError(result?.error ?? { message: 'The Host returned no result.' })
@@ -1976,49 +2093,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const selectFile = (file, mode) => {
-        setSelected({ path: file.path, mode })
-        setActionError(null)
-        setNotice(null)
-      }
-
-      const fileRow = (file, groupMode) => {
-        const active = selected !== null && selected.path === file.path && selected.mode === groupMode
-        const action = groupMode === 'staged' ? 'unstage' : 'stage'
-        return h(
-          'div',
-          {
-            key: groupMode + ':' + file.path,
-            className: 'gbs-file' + (active ? ' is-active' : ''),
-            role: 'button',
-            tabIndex: 0,
-            title: file.path,
-            onClick: () => selectFile(file, groupMode),
-            onKeyDown: event => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                selectFile(file, groupMode)
-              }
-            },
-          },
-          h('span', { className: 'gbs-file-code' }, (typeof file.code === 'string' ? file.code : '').trim() || '?'),
-          h('span', { className: 'gbs-file-path' }, file.path),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'gbs-file-action',
-              title: action === 'stage' ? t('stage') : t('unstage'),
-              onClick: event => {
-                event.stopPropagation()
-                stageFiles([file], action)
-              },
-            },
-            action === 'stage' ? '+' : '−',
-          ),
-        )
-      }
-
       const group = (label, list, groupMode) => {
         if (list.length === 0) return null
         const action = groupMode === 'staged' ? 'unstage' : 'stage'
@@ -2035,53 +2109,22 @@ window.__ModuleLoader__.load({
               action === 'stage' ? t('stageAll') : t('unstageAll'),
             ),
           ),
-          list.map(file => fileRow(file, groupMode)),
+          list.map(file =>
+            h(DiffBlock, {
+              key: groupMode + ':' + file.path,
+              t,
+              sessionId,
+              root,
+              file,
+              mode: groupMode,
+              callHost,
+              busy: busy !== null,
+              revision: changes,
+              onStage: (target, act) => stageFiles([target], act),
+            }),
+          ),
         )
       }
-
-      const diffLines = diffStatus === 'ready' && typeof diff?.diff === 'string' ? diff.diff.split('\n') : []
-      const diffSection = selected
-        ? h(
-            'div',
-            { className: 'gbs-diff' },
-            h(
-              'div',
-              { className: 'gbs-diff-head' },
-              h('span', {}, selected.path),
-              h('button', { type: 'button', onClick: () => setSelected(null), title: 'Close' }, '×'),
-            ),
-            diffStatus === 'loading'
-              ? h('div', { className: 'gbs-changes-note' }, t('loadingBranches'))
-              : diffStatus === 'error'
-                ? h('div', { className: 'gbs-changes-error' }, t('diffFailed', { message: truncateText(errorMessage(diffError), 200) }))
-                : diff?.binary
-                  ? h('div', { className: 'gbs-changes-note' }, t('diffBinary'))
-                  : diffLines.length === 0
-                    ? h('div', { className: 'gbs-changes-note' }, t('diffEmpty'))
-                    : h(
-                        'pre',
-                        {},
-                        diffLines.map((line, index) =>
-                          h(
-                            'div',
-                            {
-                              key: index,
-                              className:
-                                'gbs-diff-line' +
-                                (line.startsWith('+') && !line.startsWith('+++')
-                                  ? ' add'
-                                  : line.startsWith('-') && !line.startsWith('---')
-                                    ? ' del'
-                                    : line.startsWith('@@')
-                                      ? ' hunk'
-                                      : ''),
-                            },
-                            line.length > 0 ? line : ' ',
-                          ),
-                        ),
-                      ),
-          )
-        : null
 
       return h(
         'div',
@@ -2123,13 +2166,10 @@ window.__ModuleLoader__.load({
                     group(t('stagedGroup'), staged, 'staged'),
                     group(t('changesGroup'), unstaged, 'unstaged'),
                     group(t('untrackedGroup'), untracked, 'untracked'),
-                    files.length === 0 && !selected ? h('div', { className: 'gbs-changes-empty' }, t('noWorkingChanges')) : null,
-                    diffSection,
+                    files.length === 0 ? h('div', { className: 'gbs-changes-empty' }, t('noWorkingChanges')) : null,
                   ),
           notice ? h('div', { className: 'gbs-changes-notice' }, notice) : null,
-          actionError
-            ? h('div', { className: 'gbs-changes-error' }, truncateText(errorMessage(actionError), 300))
-            : null,
+          actionError ? h('div', { className: 'gbs-changes-error' }, truncateText(errorMessage(actionError), 300)) : null,
         ),
         h(
           'div',

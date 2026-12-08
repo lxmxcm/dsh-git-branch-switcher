@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+
+- Render the Git changes tab as a stacked diff view: each file has a header with its name, path,
+  `+N -M` statistics, and a stage/unstage checkbox; diffs use unified hunks with old/new line
+  numbers, context lines, and green/red additions/removals.
+
 ## 1.7.0
 
 - Turn the branch picker into a floating card like the server menu: it overlays the panel, has a

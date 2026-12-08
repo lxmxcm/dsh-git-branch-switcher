@@ -1,6 +1,6 @@
 {
   "name": "@local/git-branch-switcher",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "description": "Minimal multi-root Git branch switcher above the composer.",
