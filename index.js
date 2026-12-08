@@ -22,7 +22,8 @@
  * registry admits only authenticated owner Peers.
  */
 import { execFile } from 'node:child_process'
-import { basename, resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { basename, isAbsolute, relative, resolve } from 'node:path'
 
 /** The Host Connection service owns the route and RPC carrier this row needs. */
 export const inject = ['connection']
@@ -35,7 +36,10 @@ const MAX_MESSAGE_LENGTH = 400
 const MAX_BRANCH_LENGTH = 200
 const MAX_PATH_LENGTH = 4096
 const MAX_LISTED_BRANCHES = 2000
-const ENDPOINTS = new Set(['state', 'branches', 'checkout'])
+const MAX_LISTED_CHANGES = 500
+const MAX_DIFF_BYTES = 256 * 1024
+const MAX_COMMIT_MESSAGE = 4000
+const ENDPOINTS = new Set(['state', 'branches', 'checkout', 'changes', 'diff', 'stage', 'unstage', 'commit', 'push', 'createBranch'])
 
 /** One refusal with a stable code the browser half can localize. */
 class RequestError extends Error {
@@ -407,6 +411,143 @@ async function readBranches(ctx, sessionId, requested, config, signal) {
   return { root, branches }
 }
 
+/** A repository-relative path from the UI, or `undefined`. */
+function safeRelativePath(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_PATH_LENGTH) return undefined
+  if (value.startsWith('/') || value.includes('\\0')) return undefined
+  const normalized = value.replace(/\\\\/g, '/')
+  if (normalized.split('/').some(segment => segment === '..')) return undefined
+  return normalized
+}
+
+function safeRelativePaths(values) {
+  if (!Array.isArray(values)) return []
+  const seen = new Set()
+  const result = []
+  for (const value of values) {
+    const path = safeRelativePath(value)
+    if (path === undefined || seen.has(path)) continue
+    seen.add(path)
+    result.push(path)
+    if (result.length >= MAX_LISTED_CHANGES) break
+  }
+  return result
+}
+
+async function currentBranchName(ctx, root, signal) {
+  try {
+    const name = (await gitText(ctx, ['branch', '--show-current'], root, signal)).trim()
+    if (name) return name
+  } catch {}
+  try {
+    const name = (await gitText(ctx, ['symbolic-ref', '--short', '-q', 'HEAD'], root, signal)).trim()
+    if (name) return name
+  } catch {}
+  return null
+}
+
+/** Every working-tree change of one authorized repository. */
+async function readChangesDetail(ctx, sessionId, requested, config, signal) {
+  const root = authorizeRoot(ctx, sessionId, requested, config)
+  const status = await gitText(ctx, ['status', '--porcelain=v1', '-z'], root, signal)
+  const tokens = status.split('\\0')
+  const files = []
+  for (let index = 0; index < tokens.length; index += 1) {
+    const entry = tokens[index]
+    if (!entry || entry.length < 3) continue
+    const code = entry.slice(0, 2)
+    const path = entry.slice(3)
+    // Rename/copy entries carry the original path as the next token.
+    if (code[0] === 'R' || code[0] === 'C') index += 1
+    const x = code[0]
+    const y = code[1]
+    const untracked = x === '?' && y === '?'
+    files.push({
+      path,
+      code,
+      staged: !untracked && x !== ' ',
+      unstaged: !untracked && y !== ' ',
+      untracked,
+    })
+    if (files.length >= MAX_LISTED_CHANGES) break
+  }
+  return { root, branch: await currentBranchName(ctx, root, signal), files }
+}
+
+async function readFileDiff(ctx, sessionId, requested, file, mode, config, signal) {
+  const root = authorizeRoot(ctx, sessionId, requested, config)
+  const path = safeRelativePath(file)
+  if (path === undefined) throw new RequestError('invalid-request', 'A changed file path is required.')
+  if (mode === 'untracked') {
+    const full = resolve(root, path)
+    const rel = relative(root, full)
+    if (rel.startsWith('..') || isAbsolute(rel)) {
+      throw new RequestError('invalid-request', 'That path is outside the repository.')
+    }
+    try {
+      const buffer = await readFile(full)
+      if (buffer.includes(0)) return { root, path, binary: true, diff: '' }
+      return { root, path, diff: buffer.toString('utf8').slice(0, MAX_DIFF_BYTES) }
+    } catch {
+      throw new RequestError('git-failed', 'The untracked file could not be read.')
+    }
+  }
+  const args = mode === 'staged'
+    ? ['diff', '--cached', '--no-ext-diff', '--', path]
+    : ['diff', '--no-ext-diff', '--', path]
+  const diff = await gitText(ctx, args, root, signal)
+  return { root, path, diff: diff.slice(0, MAX_DIFF_BYTES) }
+}
+
+async function mutateFiles(ctx, sessionId, requested, files, action, config, signal) {
+  const root = authorizeRoot(ctx, sessionId, requested, config)
+  const paths = safeRelativePaths(files)
+  if (paths.length === 0) throw new RequestError('invalid-request', 'At least one changed file is required.')
+  return withRepositoryLock(root, async () => {
+    if (action === 'stage') await gitText(ctx, ['add', '--', ...paths], root, signal)
+    else await gitText(ctx, ['reset', 'HEAD', '--', ...paths], root, signal)
+    return readChangesDetail(ctx, sessionId, root, config, signal)
+  })
+}
+
+async function commitChanges(ctx, sessionId, requested, message, config, signal) {
+  const text = typeof message === 'string' ? message.trim() : ''
+  if (text.length === 0) throw new RequestError('invalid-request', 'A commit message is required.')
+  if (text.length > MAX_COMMIT_MESSAGE) throw new RequestError('invalid-request', 'The commit message is too long.')
+  const root = authorizeRoot(ctx, sessionId, requested, config)
+  return withRepositoryLock(root, async () => {
+    const output = await gitText(ctx, ['commit', '-m', text], root, signal)
+    return { root, output: boundMessage(output), changes: await readChangesDetail(ctx, sessionId, root, config, signal) }
+  })
+}
+
+async function pushChanges(ctx, sessionId, requested, config, signal) {
+  const root = authorizeRoot(ctx, sessionId, requested, config)
+  return withRepositoryLock(root, async () => {
+    const output = await gitText(ctx, ['push'], root, signal)
+    return { root, output: boundMessage(output) }
+  })
+}
+
+async function createBranch(ctx, sessionId, requested, name, config, signal) {
+  const text = typeof name === 'string' ? name.trim() : ''
+  if (text.length === 0 || text.length > MAX_BRANCH_LENGTH || text.startsWith('-') || /\\s/.test(text)) {
+    throw new RequestError('invalid-request', 'A branch name without whitespace is required.')
+  }
+  const root = authorizeRoot(ctx, sessionId, requested, config)
+  return withRepositoryLock(root, async () => {
+    try {
+      await gitText(ctx, ['switch', '-c', text], root, signal)
+    } catch (error) {
+      if (isAbort(error)) throw error
+      const detail = error instanceof RequestError ? error.message : ''
+      if (!/\\bis not a git command\\b|\\bunknown subcommand\\b/i.test(detail)) throw error
+      await gitText(ctx, ['checkout', '-b', text], root, signal)
+    }
+    return readState(ctx, sessionId, config, signal)
+  })
+}
+
 /** Serialize switches per repository so two clicks cannot race in one worktree. */
 const repositoryLocks = new Map()
 function withRepositoryLock(key, body) {
@@ -464,6 +605,31 @@ async function handleRequest(ctx, config, endpoint, payload, signal) {
         return {
           ok: true,
           value: await switchBranch(ctx, body.sessionId, body.root, body.branch, config, signal),
+        }
+      case 'changes':
+        return { ok: true, value: await readChangesDetail(ctx, body.sessionId, body.root, config, signal) }
+      case 'diff':
+        return {
+          ok: true,
+          value: await readFileDiff(ctx, body.sessionId, body.root, body.path, body.mode, config, signal),
+        }
+      case 'stage':
+      case 'unstage':
+        return {
+          ok: true,
+          value: await mutateFiles(ctx, body.sessionId, body.root, body.files, endpoint, config, signal),
+        }
+      case 'commit':
+        return {
+          ok: true,
+          value: await commitChanges(ctx, body.sessionId, body.root, body.message, config, signal),
+        }
+      case 'push':
+        return { ok: true, value: await pushChanges(ctx, body.sessionId, body.root, config, signal) }
+      case 'createBranch':
+        return {
+          ok: true,
+          value: await createBranch(ctx, body.sessionId, body.root, body.name, config, signal),
         }
       default:
         return failure('unknown-endpoint', `Unknown endpoint "${String(endpoint)}".`)

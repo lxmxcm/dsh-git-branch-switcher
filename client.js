@@ -46,8 +46,33 @@ window.__ModuleLoader__.load({
         local: 'Local',
         commitOrPush: 'Commit or push',
         changesUnavailable: 'Stats unavailable',
+        changesTabTitle: 'Git changes',
+        stagedGroup: 'Staged',
+        changesGroup: 'Changes',
+        untrackedGroup: 'Untracked',
+        stageAll: 'Stage all',
+        unstageAll: 'Unstage all',
+        stage: 'Stage',
+        unstage: 'Unstage',
+        commitMessage: 'Commit message',
+        commit: 'Commit',
+        push: 'Push',
+        committing: 'Committing…',
+        pushing: 'Pushing…',
+        stagedCount: '{count} staged',
+        noStaged: 'Nothing staged',
+        noWorkingChanges: 'No working-tree changes.',
+        committed: 'Committed.',
+        pushed: 'Pushed.',
+        diffEmpty: 'No textual diff.',
+        diffBinary: 'Binary file; no textual diff.',
+        selectFile: 'Select a file to see its diff.',
+        createBranch: 'New branch',
+        newBranchPlaceholder: 'New branch name',
+        create: 'Create',
+        creating: 'Creating…',
         noRepositories: 'No Git repositories in this workspace.',
-        searchBranches: 'Filter branches',
+        searchBranches: 'Search branches',
         noMatchingBranches: 'No matching branches',
         refreshBranches: 'Refresh branches',
       },
@@ -76,8 +101,33 @@ window.__ModuleLoader__.load({
         local: '本地',
         commitOrPush: '提交或推送',
         changesUnavailable: '统计不可用',
+        changesTabTitle: 'Git 改动',
+        stagedGroup: '已暂存',
+        changesGroup: '更改',
+        untrackedGroup: '未跟踪',
+        stageAll: '全部暂存',
+        unstageAll: '全部取消暂存',
+        stage: '暂存',
+        unstage: '取消暂存',
+        commitMessage: '提交信息',
+        commit: '提交',
+        push: '推送',
+        committing: '提交中…',
+        pushing: '推送中…',
+        stagedCount: '已暂存 {count} 个文件',
+        noStaged: '没有已暂存的改动',
+        noWorkingChanges: '没有未提交的改动。',
+        committed: '已提交。',
+        pushed: '已推送。',
+        diffEmpty: '没有文本改动。',
+        diffBinary: '二进制文件，无法显示文本改动。',
+        selectFile: '选择一个文件查看改动。',
+        createBranch: '新建分支',
+        newBranchPlaceholder: '新分支名',
+        create: '创建',
+        creating: '创建中…',
         noRepositories: '当前工作区没有可显示的 Git 仓库。',
-        searchBranches: '筛选分支',
+        searchBranches: '搜索分支',
         noMatchingBranches: '没有匹配的分支',
         refreshBranches: '刷新分支',
       },
@@ -919,6 +969,13 @@ window.__ModuleLoader__.load({
       .gbs-tab-retry:hover { border-color: var(--dsw-alias-border-l3); }
       .gbs-chevron { flex: none; display: block; color: var(--dsw-alias-label-tertiary); }
       .gbs-tab-spin { animation: gbs-tab-spin 800ms linear infinite; }
+      .gbs-branch-title { padding: 2px 4px 5px; color: var(--dsw-alias-label-tertiary); font-size: 11px; font-weight: 600; letter-spacing: .04em; }
+      .gbs-branch-new { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; margin-top: 6px; padding: 0 6px; border: 0; border-top: 1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+      .gbs-branch-new:hover { color: var(--dsw-alias-label-primary); }
+      .gbs-branch-create { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--dsw-alias-border-l1); }
+      .gbs-branch-create input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; outline: none; }
+      .gbs-branch-create button { height: 26px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; cursor: pointer; }
+      .gbs-branch-create button:disabled { opacity: .5; cursor: default; }
       @keyframes gbs-tab-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { .gbs-tab-spin { animation-duration: 2000ms; } }
       .gbs-ws { display: flex; flex-direction: column; padding: 8px 2px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -1020,6 +1077,9 @@ window.__ModuleLoader__.load({
       const [switching, setSwitching] = React.useState(null)
       const [actionError, setActionError] = React.useState(null)
       const [collapsed, setCollapsed] = React.useState({})
+      const [creating, setCreating] = React.useState(false)
+      const [createMode, setCreateMode] = React.useState(false)
+      const [newBranch, setNewBranch] = React.useState('')
 
       React.useEffect(() => {
         if (!sessionId) {
@@ -1090,6 +1150,8 @@ window.__ModuleLoader__.load({
 
       const toggle = React.useCallback(repository => {
         setActionError(null)
+        setCreateMode(false)
+        setNewBranch('')
         setOpenRoot(current => (current === repository.root ? null : repository.root))
       }, [])
 
@@ -1120,6 +1182,29 @@ window.__ModuleLoader__.load({
         },
         [openRoot, switching, callHost, sessionId],
       )
+
+      const createBranch = React.useCallback(async () => {
+        const name = newBranch.trim()
+        if (!openRoot || creating || name.length === 0) return
+        setCreating(true)
+        setActionError(null)
+        try {
+          const result = await callHost('createBranch', { sessionId, root: openRoot, name })
+          if (result && result.ok) {
+            setRepositories(readRepositories(result.value))
+            setStatus('ready')
+            setOpenRoot(null)
+            setCreateMode(false)
+            setNewBranch('')
+          } else {
+            setActionError(result?.error ?? { message: 'The Host returned no result.' })
+          }
+        } catch (error) {
+          setActionError({ message: errorMessage(error) })
+        } finally {
+          setCreating(false)
+        }
+      }, [openRoot, creating, newBranch, callHost, sessionId])
 
       const filtered = React.useMemo(() => {
         const value = query.trim().toLowerCase()
@@ -1214,14 +1299,28 @@ window.__ModuleLoader__.load({
                     'div',
                     { className: 'gbs-ws-rows' },
                     h(
-                      'div',
-                      { className: 'gbs-row' },
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'gbs-row is-action',
+                        title: t('changesTabTitle'),
+                        onClick: () => {
+                          if (typeof props.openChanges === 'function') props.openChanges(repository.root, 'changes', sessionId)
+                        },
+                      },
                       h('span', { className: 'gbs-row-icon' }, h(DiffIcon)),
                       h('span', { className: 'gbs-row-text' }, changeNode),
                     ),
                     h(
-                      'div',
-                      { className: 'gbs-row' },
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'gbs-row is-action',
+                        title: t('local'),
+                        onClick: () => {
+                          if (typeof props.openChanges === 'function') props.openChanges(repository.root, 'local', sessionId)
+                        },
+                      },
                       h('span', { className: 'gbs-row-icon' }, h(MonitorIcon)),
                       h('span', { className: 'gbs-row-text' }, t('local')),
                     ),
@@ -1244,6 +1343,7 @@ window.__ModuleLoader__.load({
                       ? h(
                           'div',
                           { className: 'gbs-tab-branches' },
+                          h('div', { className: 'gbs-branch-title' }, t('localBranches')),
                           h(
                             'div',
                             { className: 'gbs-tab-search' },
@@ -1280,6 +1380,7 @@ window.__ModuleLoader__.load({
                                             if (switching === null) choose(name)
                                           },
                                         },
+                                        h(BranchGlyph, { size: 14 }),
                                         h('span', { className: 'gbs-tab-item-name' }, name),
                                         switching === name ? h(TabSpinner) : current ? h(CheckIcon) : null,
                                       )
@@ -1294,6 +1395,40 @@ window.__ModuleLoader__.load({
                             { className: 'gbs-tab-search' },
                             h('button', { type: 'button', className: 'gbs-tab-retry', onClick: () => setBranchReloadKey(key => key + 1) }, t('refreshBranches')),
                           ),
+                          createMode
+                            ? h(
+                                'div',
+                                { className: 'gbs-branch-create' },
+                                h('input', {
+                                  type: 'text',
+                                  value: newBranch,
+                                  placeholder: t('newBranchPlaceholder'),
+                                  'aria-label': t('newBranchPlaceholder'),
+                                  autoFocus: true,
+                                  onChange: event => setNewBranch(event.target.value),
+                                  onKeyDown: event => {
+                                    if (event.key === 'Enter') createBranch()
+                                    if (event.key === 'Escape') {
+                                      setCreateMode(false)
+                                      setNewBranch('')
+                                    }
+                                  },
+                                }),
+                                h(
+                                  'button',
+                                  { type: 'button', disabled: creating || newBranch.trim().length === 0, onClick: createBranch },
+                                  creating ? t('creating') : t('create'),
+                                ),
+                              )
+                            : h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'gbs-branch-new',
+                                  onClick: () => setCreateMode(true),
+                                },
+                                '+ ' + t('createBranch'),
+                              ),
                         )
                       : null,
                     h(
@@ -1303,7 +1438,7 @@ window.__ModuleLoader__.load({
                         className: 'gbs-row is-action',
                         title: t('commitOrPush'),
                         onClick: () => {
-                          if (typeof props.openGit === 'function') props.openGit()
+                          if (typeof props.openChanges === 'function') props.openChanges(repository.root, 'commit', sessionId)
                         },
                       },
                       h('span', { className: 'gbs-row-icon' }, h(CommitIcon)),
@@ -1356,6 +1491,395 @@ window.__ModuleLoader__.load({
       return h(BranchSidebarTab, { ...props, sessionId, callHost: props.callHost, t: props.t })
     }
 
+    const CHANGES_ID = '@local/git-branch-switcher/changes'
+    const CHANGES_KIND = 'git-branch-changes'
+    const CHANGES_CSS = `
+      .gbs-changes { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--dsw-alias-label-primary); font-size: 12px; }
+      .gbs-changes-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; flex: none; }
+      .gbs-changes-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+      .gbs-changes-repo { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-changes-branch { font-size: 11px; color: var(--dsw-alias-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-changes-refresh { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; }
+      .gbs-changes-refresh:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+      .gbs-changes-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 8px; }
+      .gbs-group { margin-top: 10px; }
+      .gbs-group-head { display: flex; align-items: center; gap: 6px; padding: 3px 4px 4px; color: var(--dsw-alias-label-tertiary); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+      .gbs-group-head button { margin-left: auto; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 11px; cursor: pointer; }
+      .gbs-group-head button:hover { color: var(--dsw-alias-label-primary); }
+      .gbs-file { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+      .gbs-file:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .gbs-file.is-active { background: var(--dsw-alias-interactive-bg-active); }
+      .gbs-file-code { flex: none; width: 22px; text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--dsw-alias-label-tertiary); }
+      .gbs-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-file-action { flex: none; width: 22px; height: 22px; padding: 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: 5px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
+      .gbs-file-action:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+      .gbs-diff { margin: 8px 0 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); overflow: hidden; }
+      .gbs-diff-head { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 11px; }
+      .gbs-diff-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-diff-head button { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; cursor: pointer; }
+      .gbs-diff pre { margin: 0; padding: 8px; max-height: 260px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+      .gbs-diff-line { min-height: 1.5em; }
+      .gbs-diff-line.add { color: var(--dsw-alias-state-success-primary, #2f9e5f); }
+      .gbs-diff-line.del { color: var(--dsw-alias-state-error-primary, #d9534f); }
+      .gbs-diff-line.hunk { color: var(--dsw-alias-label-tertiary); }
+      .gbs-commit { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
+      .gbs-commit textarea { width: 100%; box-sizing: border-box; min-height: 54px; resize: vertical; padding: 7px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; outline: none; }
+      .gbs-commit textarea:focus { border-color: var(--dsw-alias-brand-primary); }
+      .gbs-commit-actions { display: flex; align-items: center; gap: 8px; }
+      .gbs-commit-state { flex: 1; min-width: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+      .gbs-btn { height: 26px; padding: 0 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; font: inherit; font-size: 12px; cursor: pointer; }
+      .gbs-btn.secondary { background: transparent; color: var(--dsw-alias-label-secondary); }
+      .gbs-btn.primary { background: var(--dsw-alias-brand-primary); border-color: transparent; color: var(--dsw-alias-on-brand, #fff); }
+      .gbs-btn:disabled { opacity: .5; cursor: default; }
+      .gbs-changes-error { margin: 4px 0; padding: 6px 8px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-error); white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; }
+      .gbs-changes-note { padding: 8px; color: var(--dsw-alias-label-tertiary); }
+      .gbs-changes-empty { padding: 28px 16px; color: var(--dsw-alias-label-tertiary); text-align: center; line-height: 1.55; }
+      .gbs-changes-notice { color: var(--dsw-alias-state-success-primary, #2f9e5f); font-size: 11px; padding: 4px 0; }
+    `
+
+    function ChangesBody(props) {
+      const t = typeof props.t === 'function' ? props.t : (key) => key
+      const params = props.tab?.navigation?.params
+      const root = typeof params?.root === 'string' ? params.root : undefined
+      const currentSessionId = useCurrentSessionId()
+      const sessionId =
+        typeof params?.sessionId === 'string' && params.sessionId.length > 0 ? params.sessionId : currentSessionId
+      const initialMode = typeof params?.mode === 'string' ? params.mode : 'changes'
+      const callHost = props.callHost
+      const [changes, setChanges] = React.useState(null)
+      const [status, setStatus] = React.useState('idle')
+      const [error, setError] = React.useState(null)
+      const [reloadKey, setReloadKey] = React.useState(0)
+      const [selected, setSelected] = React.useState(null)
+      const [diff, setDiff] = React.useState(null)
+      const [diffStatus, setDiffStatus] = React.useState('idle')
+      const [diffError, setDiffError] = React.useState(null)
+      const [message, setMessage] = React.useState('')
+      const [busy, setBusy] = React.useState(null)
+      const [actionError, setActionError] = React.useState(null)
+      const [notice, setNotice] = React.useState(null)
+
+      React.useEffect(() => {
+        if (!sessionId || !root) {
+          setStatus('idle')
+          setChanges(null)
+          return
+        }
+        const controller = new AbortController()
+        let cancelled = false
+        setStatus('loading')
+        setError(null)
+        callHost('changes', { sessionId, root }, controller.signal)
+          .then(result => {
+            if (cancelled) return
+            if (result && result.ok) {
+              setChanges(result.value)
+              setStatus('ready')
+            } else {
+              setError(result?.error ?? { message: 'The Host returned no result.' })
+              setStatus('error')
+            }
+          })
+          .catch(caught => {
+            if (cancelled || isAbortError(caught)) return
+            setError({ message: errorMessage(caught) })
+            setStatus('error')
+          })
+        return () => {
+          cancelled = true
+          controller.abort()
+        }
+      }, [sessionId, root, reloadKey, callHost])
+
+      React.useEffect(() => {
+        if (!selected || !sessionId || !root) {
+          setDiff(null)
+          setDiffStatus('idle')
+          setDiffError(null)
+          return
+        }
+        const controller = new AbortController()
+        let cancelled = false
+        setDiffStatus('loading')
+        setDiffError(null)
+        setDiff(null)
+        callHost('diff', { sessionId, root, path: selected.path, mode: selected.mode }, controller.signal)
+          .then(result => {
+            if (cancelled) return
+            if (result && result.ok) {
+              setDiff(result.value)
+              setDiffStatus('ready')
+            } else {
+              setDiffError(result?.error ?? { message: 'The Host returned no result.' })
+              setDiffStatus('error')
+            }
+          })
+          .catch(caught => {
+            if (cancelled || isAbortError(caught)) return
+            setDiffError({ message: errorMessage(caught) })
+            setDiffStatus('error')
+          })
+        return () => {
+          cancelled = true
+          controller.abort()
+        }
+      }, [selected, sessionId, root, callHost])
+
+      const files = Array.isArray(changes?.files) ? changes.files : []
+      const staged = files.filter(file => file.staged)
+      const unstaged = files.filter(file => file.unstaged)
+      const untracked = files.filter(file => file.untracked)
+      const repoName = (changes?.root ?? root ?? '').split('/').filter(Boolean).pop() ?? ''
+      const branch = changes?.branch ?? ''
+
+      const stageFiles = async (list, action) => {
+        if (!sessionId || !root || list.length === 0) return
+        setBusy(action)
+        setActionError(null)
+        setNotice(null)
+        try {
+          const result = await callHost(action, { sessionId, root, files: list.map(file => file.path) })
+          if (result && result.ok) {
+            setChanges(result.value)
+            setSelected(null)
+            setDiff(null)
+          } else {
+            setActionError(result?.error ?? { message: 'The Host returned no result.' })
+          }
+        } catch (caught) {
+          setActionError({ message: errorMessage(caught) })
+        } finally {
+          setBusy(null)
+        }
+      }
+
+      const commit = async () => {
+        if (!sessionId || !root || busy !== null || message.trim().length === 0 || staged.length === 0) return
+        setBusy('commit')
+        setActionError(null)
+        setNotice(null)
+        try {
+          const result = await callHost('commit', { sessionId, root, message: message.trim() })
+          if (result && result.ok) {
+            setChanges(result.value.changes)
+            setMessage('')
+            setSelected(null)
+            setDiff(null)
+            setNotice(t('committed'))
+          } else {
+            setActionError(result?.error ?? { message: 'The Host returned no result.' })
+          }
+        } catch (caught) {
+          setActionError({ message: errorMessage(caught) })
+        } finally {
+          setBusy(null)
+        }
+      }
+
+      const push = async () => {
+        if (!sessionId || !root || busy !== null) return
+        setBusy('push')
+        setActionError(null)
+        setNotice(null)
+        try {
+          const result = await callHost('push', { sessionId, root })
+          if (result && result.ok) setNotice(t('pushed'))
+          else setActionError(result?.error ?? { message: 'The Host returned no result.' })
+        } catch (caught) {
+          setActionError({ message: errorMessage(caught) })
+        } finally {
+          setBusy(null)
+        }
+      }
+
+      const selectFile = (file, mode) => {
+        setSelected({ path: file.path, mode })
+        setActionError(null)
+        setNotice(null)
+      }
+
+      const fileRow = (file, groupMode) => {
+        const active = selected !== null && selected.path === file.path && selected.mode === groupMode
+        const action = groupMode === 'staged' ? 'unstage' : 'stage'
+        return h(
+          'div',
+          {
+            key: groupMode + ':' + file.path,
+            className: 'gbs-file' + (active ? ' is-active' : ''),
+            role: 'button',
+            tabIndex: 0,
+            title: file.path,
+            onClick: () => selectFile(file, groupMode),
+            onKeyDown: event => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                selectFile(file, groupMode)
+              }
+            },
+          },
+          h('span', { className: 'gbs-file-code' }, (typeof file.code === 'string' ? file.code : '').trim() || '?'),
+          h('span', { className: 'gbs-file-path' }, file.path),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'gbs-file-action',
+              title: action === 'stage' ? t('stage') : t('unstage'),
+              onClick: event => {
+                event.stopPropagation()
+                stageFiles([file], action)
+              },
+            },
+            action === 'stage' ? '+' : '−',
+          ),
+        )
+      }
+
+      const group = (label, list, groupMode) => {
+        if (list.length === 0) return null
+        const action = groupMode === 'staged' ? 'unstage' : 'stage'
+        return h(
+          'div',
+          { className: 'gbs-group', key: groupMode },
+          h(
+            'div',
+            { className: 'gbs-group-head' },
+            h('span', {}, label),
+            h(
+              'button',
+              { type: 'button', onClick: () => stageFiles(list, action) },
+              action === 'stage' ? t('stageAll') : t('unstageAll'),
+            ),
+          ),
+          list.map(file => fileRow(file, groupMode)),
+        )
+      }
+
+      const diffLines = diffStatus === 'ready' && typeof diff?.diff === 'string' ? diff.diff.split('\n') : []
+      const diffSection = selected
+        ? h(
+            'div',
+            { className: 'gbs-diff' },
+            h(
+              'div',
+              { className: 'gbs-diff-head' },
+              h('span', {}, selected.path),
+              h('button', { type: 'button', onClick: () => setSelected(null), title: 'Close' }, '×'),
+            ),
+            diffStatus === 'loading'
+              ? h('div', { className: 'gbs-changes-note' }, t('loadingBranches'))
+              : diffStatus === 'error'
+                ? h('div', { className: 'gbs-changes-error' }, t('checkoutFailed', { message: truncateText(errorMessage(diffError), 200) }))
+                : diff?.binary
+                  ? h('div', { className: 'gbs-changes-note' }, t('diffBinary'))
+                  : diffLines.length === 0
+                    ? h('div', { className: 'gbs-changes-note' }, t('diffEmpty'))
+                    : h(
+                        'pre',
+                        {},
+                        diffLines.map((line, index) =>
+                          h(
+                            'div',
+                            {
+                              key: index,
+                              className:
+                                'gbs-diff-line' +
+                                (line.startsWith('+') && !line.startsWith('+++')
+                                  ? ' add'
+                                  : line.startsWith('-') && !line.startsWith('---')
+                                    ? ' del'
+                                    : line.startsWith('@@')
+                                      ? ' hunk'
+                                      : ''),
+                            },
+                            line.length > 0 ? line : ' ',
+                          ),
+                        ),
+                      ),
+          )
+        : null
+
+      return h(
+        'div',
+        { className: 'gbs-changes' },
+        h('style', { key: 'gbs-changes-style' }, CHANGES_CSS),
+        h(
+          'div',
+          { className: 'gbs-changes-head' },
+          h(
+            'div',
+            { className: 'gbs-changes-title' },
+            h('span', { className: 'gbs-changes-repo' }, repoName || t('changesTabTitle')),
+            h('span', { className: 'gbs-changes-branch' }, branch),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'gbs-changes-refresh',
+              title: t('refreshBranches'),
+              'aria-label': t('refreshBranches'),
+              onClick: () => setReloadKey(key => key + 1),
+            },
+            h(RefreshIcon),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'gbs-changes-scroll' },
+          status === 'error'
+            ? h('div', { className: 'gbs-changes-error' }, t('unavailableHint', { message: truncateText(errorMessage(error), 240) }))
+            : status === 'loading' && changes === null
+              ? h('div', { className: 'gbs-changes-note' }, t('loadingBranches'))
+              : changes === null
+                ? h('div', { className: 'gbs-changes-note' }, t('selectFile'))
+                : h(
+                    'div',
+                    {},
+                    group(t('stagedGroup'), staged, 'staged'),
+                    group(t('changesGroup'), unstaged, 'unstaged'),
+                    group(t('untrackedGroup'), untracked, 'untracked'),
+                    files.length === 0 && !selected ? h('div', { className: 'gbs-changes-empty' }, t('noWorkingChanges')) : null,
+                    diffSection,
+                  ),
+          notice ? h('div', { className: 'gbs-changes-notice' }, notice) : null,
+          actionError
+            ? h('div', { className: 'gbs-changes-error' }, truncateText(errorMessage(actionError), 300))
+            : null,
+        ),
+        h(
+          'div',
+          { className: 'gbs-commit' },
+          h('textarea', {
+            value: message,
+            placeholder: t('commitMessage'),
+            autoFocus: initialMode === 'commit',
+            onChange: event => setMessage(event.target.value),
+          }),
+          h(
+            'div',
+            { className: 'gbs-commit-actions' },
+            h('span', { className: 'gbs-commit-state' }, staged.length > 0 ? t('stagedCount', { count: staged.length }) : t('noStaged')),
+            h(
+              'button',
+              { type: 'button', className: 'gbs-btn secondary', disabled: busy !== null, onClick: push },
+              busy === 'push' ? t('pushing') : t('push'),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'gbs-btn primary',
+                disabled: busy !== null || message.trim().length === 0 || staged.length === 0,
+                onClick: commit,
+              },
+              busy === 'commit' ? t('committing') : t('commit'),
+            ),
+          ),
+        ),
+      )
+    }
+
     return {
       inject: ['connection', 'locale', 'slots', 'sidebarRightTabs', 'sidebarRight'],
       apply(ctx) {
@@ -1371,11 +1895,11 @@ window.__ModuleLoader__.load({
                 return template.replace(/\{(\w+)\}/g, (match, name) => String(params[name] ?? match))
               }
 
-        const openGit = () => {
+        const openChanges = (root, mode, sessionId) => {
           try {
-            ctx.sidebarRight.openTab('git')
+            ctx.sidebarRight.openTab(CHANGES_KIND, { params: { root, mode, sessionId } })
           } catch {
-            // The deployment may not register a Git tab; the row stays inert.
+            // Opening can fail when the right sidebar is not mounted; leave it.
           }
         }
 
@@ -1400,10 +1924,27 @@ window.__ModuleLoader__.load({
           'git-branch-switcher: native right sidebar tab',
         )
 
+        ctx.effect(
+          () =>
+            ctx.sidebarRightTabs.register({
+              id: CHANGES_ID,
+              kind: CHANGES_KIND,
+              title: () => boundT('changesTabTitle'),
+            }),
+          'git-branch-switcher: changes tab',
+        )
+
         ctx.slots.inject('sidebar.right.pane.tab', () =>
           ctx.slots.register(
             { name: 'sidebar.right.pane.tab', key: TAB_TYPE_ID },
-            props => h(BranchBody, { ...props, callHost, t: boundT, openGit }),
+            props => h(BranchBody, { ...props, callHost, t: boundT, openChanges }),
+          ),
+        )
+
+        ctx.slots.inject('sidebar.right.pane.tab', () =>
+          ctx.slots.register(
+            { name: 'sidebar.right.pane.tab', key: CHANGES_ID },
+            props => h(ChangesBody, { ...props, callHost, t: boundT }),
           ),
         )
       },
