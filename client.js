@@ -952,7 +952,7 @@ window.__ModuleLoader__.load({
       .gbs-tab-branch:hover { background: var(--dsw-alias-interactive-bg-hover); }
       .gbs-tab-branch.is-open { background: var(--dsw-alias-interactive-bg-active); border-color: var(--dsw-alias-border-l3); }
       .gbs-tab-branch-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .gbs-tab-branches { margin: 0 0 6px 8px; padding: 4px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }
+      .gbs-tab-branches { margin: 0 0 6px 8px; padding: 7px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 18px rgba(0, 0, 0, .10); }
       .gbs-tab-search { display: flex; align-items: center; gap: 6px; padding: 2px 4px 4px; }
       .gbs-tab-search input { flex: 1; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; outline: none; }
       .gbs-tab-search input:focus { border-color: var(--dsw-alias-brand-primary); }
@@ -1493,6 +1493,7 @@ window.__ModuleLoader__.load({
 
     const CHANGES_ID = '@local/git-branch-switcher/changes'
     const CHANGES_KIND = 'git-branch-changes'
+    let pendingChangesTarget = null
     const CHANGES_CSS = `
       .gbs-changes { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--dsw-alias-label-primary); font-size: 12px; }
       .gbs-changes-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; flex: none; }
@@ -1539,7 +1540,7 @@ window.__ModuleLoader__.load({
 
     function ChangesBody(props) {
       const t = typeof props.t === 'function' ? props.t : (key) => key
-      const params = props.tab?.navigation?.params
+      const params = props.tab?.navigation?.params ?? pendingChangesTarget
       const root = typeof params?.root === 'string' ? params.root : undefined
       const currentSessionId = useCurrentSessionId()
       const sessionId =
@@ -1896,8 +1897,9 @@ window.__ModuleLoader__.load({
               }
 
         const openChanges = (root, mode, sessionId) => {
+          pendingChangesTarget = { root, mode, sessionId }
           try {
-            ctx.sidebarRight.openTab(CHANGES_KIND, { params: { root, mode, sessionId } })
+            ctx.sidebarRight.openTab(CHANGES_KIND, { params: pendingChangesTarget })
           } catch {
             // Opening can fail when the right sidebar is not mounted; leave it.
           }

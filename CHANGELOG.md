@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+- Make the change, **本地**, and **提交或推送** rows open a **Git changes** tab in the right sidebar:
+  staged/changes/untracked groups, per-file diffs, stage/unstage (single and all), a commit-message
+  box with **提交**, and **推送**.
+- Add Host endpoints for `changes`, `diff`, `stage`, `unstage`, `commit`, `push`, and
+  `createBranch`; Git mutations share the per-repository lock.
+- Restyle the branch picker with a **本地分支** heading, branch glyphs, a search box, and
+  **+ 新建分支** (creates and switches a local branch).
+
 ## 1.4.0
 
 - Render each repository as a collapsible Git-panel group with change statistics (`+N -M` or
