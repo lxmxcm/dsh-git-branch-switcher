@@ -40,6 +40,12 @@ window.__ModuleLoader__.load({
         tabDescription: 'Switch local branches for the workspace repositories.',
         panelTitle: 'Git branches',
         panelSubtitle: 'Writable repositories in the current session workspace directory.',
+        noChanges: 'No changes',
+        untracked: '{count} untracked',
+        changed: 'Changed',
+        local: 'Local',
+        commitOrPush: 'Commit or push',
+        changesUnavailable: 'Stats unavailable',
         noRepositories: 'No Git repositories in this workspace.',
         searchBranches: 'Filter branches',
         noMatchingBranches: 'No matching branches',
@@ -64,6 +70,12 @@ window.__ModuleLoader__.load({
         tabDescription: '切换工作区中各仓库的本地分支。',
         panelTitle: 'Git 分支管理',
         panelSubtitle: '当前会话工作区目录中可读写的仓库。',
+        noChanges: '无变更',
+        untracked: '{count} 个未跟踪',
+        changed: '有变更',
+        local: '本地',
+        commitOrPush: '提交或推送',
+        changesUnavailable: '统计不可用',
         noRepositories: '当前工作区没有可显示的 Git 仓库。',
         searchBranches: '筛选分支',
         noMatchingBranches: '没有匹配的分支',
@@ -403,6 +415,18 @@ window.__ModuleLoader__.load({
     }
 
     /** Validate the Host state payload down to the fields this view renders. */
+    function normalizeChanges(value) {
+      if (!value || typeof value !== 'object') return null
+      const count = number => (typeof number === 'number' && Number.isFinite(number) && number > 0 ? Math.floor(number) : 0)
+      return {
+        added: count(value.added),
+        deleted: count(value.deleted),
+        files: count(value.files),
+        untracked: count(value.untracked),
+        dirty: value.dirty === true,
+      }
+    }
+
     function readRepositories(value) {
       if (!value || !Array.isArray(value.repositories)) return []
       return value.repositories
@@ -420,6 +444,7 @@ window.__ModuleLoader__.load({
           branch:
             typeof repository.branch === 'string' && repository.branch.length > 0 ? repository.branch : null,
           head: typeof repository.head === 'string' && repository.head.length > 0 ? repository.head : null,
+          changes: normalizeChanges(repository.changes),
         }))
     }
 
@@ -896,7 +921,54 @@ window.__ModuleLoader__.load({
       .gbs-tab-spin { animation: gbs-tab-spin 800ms linear infinite; }
       @keyframes gbs-tab-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { .gbs-tab-spin { animation-duration: 2000ms; } }
+      .gbs-ws { display: flex; flex-direction: column; padding: 8px 2px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
+      .gbs-ws:last-child { border-bottom: 0; }
+      .gbs-ws-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; }
+      .gbs-ws-head:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+      .gbs-ws-head .gbs-chevron { flex: none; transition: transform 120ms ease; }
+      .gbs-ws-head.is-collapsed .gbs-chevron { transform: rotate(-90deg); }
+      .gbs-ws-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-ws-rows { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 0 2px; }
+      .gbs-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 4px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; text-align: left; }
+      .gbs-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .gbs-row-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; border-radius: 7px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
+      .gbs-row-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-row-muted { color: var(--dsw-alias-label-tertiary); }
+      .gbs-changes-add { color: var(--dsw-alias-state-success-primary, #2f9e5f); }
+      .gbs-changes-del { color: var(--dsw-alias-state-error-primary, #d9534f); margin-left: 4px; }
+      .gbs-branch-row { cursor: pointer; }
+      .gbs-branch-row .gbs-chevron { flex: none; margin-left: auto; transition: transform 120ms ease; }
+      .gbs-branch-row.is-open .gbs-chevron { transform: rotate(180deg); }
+      .gbs-ws-rows .gbs-tab-branches { margin: 2px 0 4px 36px; }
+      .gbs-row.is-action { cursor: pointer; }
     `
+
+    function DiffIcon() {
+      return h(
+        'svg',
+        { width: 16, height: 16, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true', focusable: 'false' },
+        h('path', { d: 'M4 5.5h12M4 9h8M4 12.5h5', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }),
+        h('path', { d: 'M13 15.5h4', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }),
+      )
+    }
+
+    function MonitorIcon() {
+      return h(
+        'svg',
+        { width: 16, height: 16, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true', focusable: 'false' },
+        h('rect', { x: 3.5, y: 4.5, width: 13, height: 9, rx: 1.5, stroke: 'currentColor', strokeWidth: 1.5 }),
+        h('path', { d: 'M10 13.5V17M7.5 17h5', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }),
+      )
+    }
+
+    function CommitIcon() {
+      return h(
+        'svg',
+        { width: 16, height: 16, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true', focusable: 'false' },
+        h('path', { d: 'M2.5 10h5M12.5 10h5', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }),
+        h('circle', { cx: 10, cy: 10, r: 2.6, stroke: 'currentColor', strokeWidth: 1.5 }),
+      )
+    }
 
     function BranchGlyph({ size = 16 } = {}) {
       return h(
@@ -947,6 +1019,7 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = React.useState('')
       const [switching, setSwitching] = React.useState(null)
       const [actionError, setActionError] = React.useState(null)
+      const [collapsed, setCollapsed] = React.useState({})
 
       React.useEffect(() => {
         if (!sessionId) {
@@ -1020,6 +1093,10 @@ window.__ModuleLoader__.load({
         setOpenRoot(current => (current === repository.root ? null : repository.root))
       }, [])
 
+      const toggleCollapsed = React.useCallback(root => {
+        setCollapsed(current => ({ ...current, [root]: !current[root] }))
+      }, [])
+
       const choose = React.useCallback(
         async branch => {
           if (!openRoot || switching !== null) return
@@ -1089,6 +1166,7 @@ window.__ModuleLoader__.load({
           { className: 'gbs-tab-list' },
           repositories.map(repository => {
             const open = openRoot === repository.root
+            const collapsedRepo = collapsed[repository.root] === true
             const label = repository.branch
               ? repository.branch
               : repository.head
@@ -1099,84 +1177,139 @@ window.__ModuleLoader__.load({
               : repository.head
                 ? t('detachedHead', { hash: repository.head })
                 : t('noCommits')
+            const changes = repository.changes
+            let changeNode
+            if (!changes) {
+              changeNode = h('span', { key: 'unknown', className: 'gbs-row-muted' }, t('changesUnavailable'))
+            } else if (changes.added > 0 || changes.deleted > 0) {
+              changeNode = [
+                h('span', { key: 'add', className: 'gbs-changes-add' }, `+${changes.added}`),
+                h('span', { key: 'del', className: 'gbs-changes-del' }, `-${changes.deleted}`),
+              ]
+            } else if (changes.untracked > 0) {
+              changeNode = h('span', { key: 'untracked', className: 'gbs-row-muted' }, t('untracked', { count: changes.untracked }))
+            } else if (changes.dirty) {
+              changeNode = h('span', { key: 'changed', className: 'gbs-row-muted' }, t('changed'))
+            } else {
+              changeNode = h('span', { key: 'clean', className: 'gbs-row-muted' }, t('noChanges'))
+            }
             return h(
-              'div',
-              { className: 'gbs-tab-repo', key: repository.root },
+              'section',
+              { className: 'gbs-ws', key: repository.root },
               h(
-                'div',
-                { className: 'gbs-tab-repo-row' },
-                h('span', { className: 'gbs-tab-repo-name', title: repository.path }, repository.name),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'gbs-tab-branch' + (open ? ' is-open' : ''),
-                    title: full,
-                    'aria-haspopup': 'menu',
-                    'aria-expanded': open ? 'true' : 'false',
-                    'aria-label': t('switchBranchFor', { repo: repository.name, branch: full }),
-                    onClick: () => toggle(repository),
-                  },
-                  h('span', { className: 'gbs-tab-branch-label' }, label),
-                  h(Chevron),
-                ),
+                'button',
+                {
+                  type: 'button',
+                  className: 'gbs-ws-head' + (collapsedRepo ? ' is-collapsed' : ''),
+                  'aria-expanded': collapsedRepo ? 'false' : 'true',
+                  title: repository.path,
+                  onClick: () => toggleCollapsed(repository.root),
+                },
+                h('span', { className: 'gbs-ws-name' }, repository.name),
+                h(Chevron),
               ),
-              open
-                ? h(
+              collapsedRepo
+                ? null
+                : h(
                     'div',
-                    { className: 'gbs-tab-branches' },
+                    { className: 'gbs-ws-rows' },
                     h(
                       'div',
-                      { className: 'gbs-tab-search' },
-                      h('input', {
-                        type: 'text',
-                        value: query,
-                        placeholder: t('searchBranches'),
-                        'aria-label': t('searchBranches'),
-                        onChange: event => setQuery(event.target.value),
-                      }),
+                      { className: 'gbs-row' },
+                      h('span', { className: 'gbs-row-icon' }, h(DiffIcon)),
+                      h('span', { className: 'gbs-row-text' }, changeNode),
                     ),
-                    branches.status === 'loading'
-                      ? h('div', { className: 'gbs-tab-note', role: 'status' }, t('loadingBranches'))
-                      : branches.status === 'error'
-                        ? h('div', { className: 'gbs-tab-error', role: 'alert' }, t('branchesFailed', { message: truncateText(errorMessage(branches.error), 200) }))
-                        : filtered.length === 0
-                          ? h('div', { className: 'gbs-tab-note' }, branches.list.length === 0 ? t('noLocalBranches') : t('noMatchingBranches'))
-                          : h(
-                              'div',
-                              { className: 'gbs-tab-menu', role: 'menu', 'aria-label': t('localBranches') },
-                              filtered.map(name => {
-                                const current = name === repository.branch
-                                return h(
-                                  'button',
-                                  {
-                                    key: name,
-                                    type: 'button',
-                                    role: 'menuitemradio',
-                                    'aria-checked': current ? 'true' : 'false',
-                                    'aria-disabled': switching !== null ? 'true' : undefined,
-                                    className: 'gbs-tab-item',
-                                    title: name,
-                                    onClick: () => {
-                                      if (switching === null) choose(name)
-                                    },
-                                  },
-                                  h('span', { className: 'gbs-tab-item-name' }, name),
-                                  switching === name ? h(TabSpinner) : current ? h(CheckIcon) : null,
-                                )
-                              }),
-                            ),
-                    switching !== null ? h('div', { className: 'gbs-tab-note', role: 'status' }, t('switchingTo', { branch: switching })) : null,
-                    actionError
-                      ? h('div', { className: 'gbs-tab-error', role: 'alert' }, t('checkoutFailed', { message: truncateText(errorMessage(actionError), 200) }))
+                    h(
+                      'div',
+                      { className: 'gbs-row' },
+                      h('span', { className: 'gbs-row-icon' }, h(MonitorIcon)),
+                      h('span', { className: 'gbs-row-text' }, t('local')),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'gbs-row gbs-branch-row' + (open ? ' is-open' : ''),
+                        title: full,
+                        'aria-haspopup': 'menu',
+                        'aria-expanded': open ? 'true' : 'false',
+                        'aria-label': t('switchBranchFor', { repo: repository.name, branch: full }),
+                        onClick: () => toggle(repository),
+                      },
+                      h('span', { className: 'gbs-row-icon' }, h(BranchGlyph, { size: 16 })),
+                      h('span', { className: 'gbs-row-text' }, label),
+                      h(Chevron),
+                    ),
+                    open
+                      ? h(
+                          'div',
+                          { className: 'gbs-tab-branches' },
+                          h(
+                            'div',
+                            { className: 'gbs-tab-search' },
+                            h('input', {
+                              type: 'text',
+                              value: query,
+                              placeholder: t('searchBranches'),
+                              'aria-label': t('searchBranches'),
+                              onChange: event => setQuery(event.target.value),
+                            }),
+                          ),
+                          branches.status === 'loading'
+                            ? h('div', { className: 'gbs-tab-note', role: 'status' }, t('loadingBranches'))
+                            : branches.status === 'error'
+                              ? h('div', { className: 'gbs-tab-error', role: 'alert' }, t('branchesFailed', { message: truncateText(errorMessage(branches.error), 200) }))
+                              : filtered.length === 0
+                                ? h('div', { className: 'gbs-tab-note' }, branches.list.length === 0 ? t('noLocalBranches') : t('noMatchingBranches'))
+                                : h(
+                                    'div',
+                                    { className: 'gbs-tab-menu', role: 'menu', 'aria-label': t('localBranches') },
+                                    filtered.map(name => {
+                                      const current = name === repository.branch
+                                      return h(
+                                        'button',
+                                        {
+                                          key: name,
+                                          type: 'button',
+                                          role: 'menuitemradio',
+                                          'aria-checked': current ? 'true' : 'false',
+                                          'aria-disabled': switching !== null ? 'true' : undefined,
+                                          className: 'gbs-tab-item',
+                                          title: name,
+                                          onClick: () => {
+                                            if (switching === null) choose(name)
+                                          },
+                                        },
+                                        h('span', { className: 'gbs-tab-item-name' }, name),
+                                        switching === name ? h(TabSpinner) : current ? h(CheckIcon) : null,
+                                      )
+                                    }),
+                                  ),
+                          switching !== null ? h('div', { className: 'gbs-tab-note', role: 'status' }, t('switchingTo', { branch: switching })) : null,
+                          actionError
+                            ? h('div', { className: 'gbs-tab-error', role: 'alert' }, t('checkoutFailed', { message: truncateText(errorMessage(actionError), 200) }))
+                            : null,
+                          h(
+                            'div',
+                            { className: 'gbs-tab-search' },
+                            h('button', { type: 'button', className: 'gbs-tab-retry', onClick: () => setBranchReloadKey(key => key + 1) }, t('refreshBranches')),
+                          ),
+                        )
                       : null,
                     h(
-                      'div',
-                      { className: 'gbs-tab-search' },
-                      h('button', { type: 'button', className: 'gbs-tab-retry', onClick: () => setBranchReloadKey(key => key + 1) }, t('refreshBranches')),
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'gbs-row is-action',
+                        title: t('commitOrPush'),
+                        onClick: () => {
+                          if (typeof props.openGit === 'function') props.openGit()
+                        },
+                      },
+                      h('span', { className: 'gbs-row-icon' }, h(CommitIcon)),
+                      h('span', { className: 'gbs-row-text' }, t('commitOrPush')),
                     ),
-                  )
-                : null,
+                  ),
             )
           }),
         )
@@ -1224,7 +1357,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['connection', 'locale', 'slots', 'sidebarRightTabs'],
+      inject: ['connection', 'locale', 'slots', 'sidebarRightTabs', 'sidebarRight'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, dictionaries), 'git-branch-switcher: dictionaries')
         const callHost = (endpoint, payload, signal) =>
@@ -1237,6 +1370,14 @@ window.__ModuleLoader__.load({
                 if (!params) return template
                 return template.replace(/\{(\w+)\}/g, (match, name) => String(params[name] ?? match))
               }
+
+        const openGit = () => {
+          try {
+            ctx.sidebarRight.openTab('git')
+          } catch {
+            // The deployment may not register a Git tab; the row stays inert.
+          }
+        }
 
         const TAB_TYPE_ID = '@local/git-branch-switcher'
 
@@ -1262,7 +1403,7 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('sidebar.right.pane.tab', () =>
           ctx.slots.register(
             { name: 'sidebar.right.pane.tab', key: TAB_TYPE_ID },
-            props => h(BranchBody, { ...props, callHost, t: boundT }),
+            props => h(BranchBody, { ...props, callHost, t: boundT, openGit }),
           ),
         )
       },

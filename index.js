@@ -278,6 +278,51 @@ function collectDirectories(ctx, sessionId, config) {
   return { directories, registryUnavailable: registryUnavailable(ctx) }
 }
 
+/** Summarize the working-tree changes shown above the branch row. */
+async function readChanges(ctx, root, signal) {
+  const changes = { added: 0, deleted: 0, files: 0, untracked: 0, dirty: false }
+  const applyNumstat = text => {
+    for (const line of text.split('\n')) {
+      if (!line) continue
+      const [added, deleted] = line.split('\t')
+      if (added === undefined || deleted === undefined) continue
+      const addedCount = Number(added)
+      const deletedCount = Number(deleted)
+      if (Number.isFinite(addedCount) && Number.isFinite(deletedCount)) {
+        changes.added += addedCount
+        changes.deleted += deletedCount
+      }
+      changes.files += 1
+    }
+  }
+
+  try {
+    let output
+    try {
+      output = await gitResult(ctx, ['diff', '--numstat', 'HEAD'], root, signal)
+    } catch (error) {
+      if (isAbort(error)) throw error
+      const unstaged = await gitResult(ctx, ['diff', '--numstat'], root, signal)
+      const staged = await gitResult(ctx, ['diff', '--cached', '--numstat'], root, signal)
+      output = `${unstaged}\n${staged}`
+    }
+    applyNumstat(output)
+  } catch (error) {
+    if (isAbort(error)) throw error
+  }
+
+  try {
+    const status = await gitResult(ctx, ['status', '--porcelain', '--untracked-files=normal'], root, signal)
+    const lines = status.split('\n').filter(Boolean)
+    changes.dirty = lines.length > 0
+    changes.untracked = lines.filter(line => line.startsWith('??')).length
+  } catch (error) {
+    if (isAbort(error)) throw error
+  }
+
+  return changes
+}
+
 /** Inspect one directory as a Git repository, or `undefined` when it is not one. */
 async function inspectRepository(ctx, root, signal) {
   let top
@@ -317,7 +362,9 @@ async function inspectRepository(ctx, root, signal) {
     }
   }
 
-  return { root, path, name, branch, head }
+  const changes = await readChanges(ctx, root, signal)
+
+  return { root, path, name, branch, head, changes }
 }
 
 /** Read the whole switcher state for one session. */

@@ -24,9 +24,11 @@ shows the full value.
 The plugin registers one native right-sidebar tab through the host's
 `ctx.sidebarRightTabs` service and contributes a guide card for the host start page. The card is
 titled **Git 分支管理** and appears in the right sidebar's **开始** page (first, by `order`); clicking
-it opens the tab, which lists the repositories. The tab is available in the right sidebar's add
-menu as usual. Client plugins load at startup, so reload the page after installing or updating this
-plugin.
+it opens the tab. The tab renders each writable repository as a collapsible workspace group with the
+same rows as the Git panel: change statistics (`+N -M`, untracked count, or `无变更`), **本地**,
+the current branch (click for the local-branch list), and **提交或推送** (opens the built-in Git
+tab). The tab is available in the right sidebar's add menu as usual. Client plugins load at
+startup, so reload the page after installing or updating this plugin.
 
 The tab is the plugin's only UI: the composer row is not mounted.
 
@@ -73,8 +75,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the change history.
 
 ## Requirements
 
-The right-sidebar tab needs the host's `sidebarRightTabs` service (part of the web application's
-right sidebar). The Host half needs the `connection` service (the web application ships it), the
+The right-sidebar tab needs the host's `sidebarRightTabs` and `sidebarRight` services (part of the
+web application's right sidebar). The Host half needs the `connection` service (the web application ships it), the
 `sessions` service, and optionally the multi-root workspace registry (`multiRootRegistry`) for
 attached directories and the `workspaceRegistry` for the opt-in `scope: all`. Without them it still shows the session's own
 working directory. The Git executable is resolved from `PATH`, with a fallback lookup through

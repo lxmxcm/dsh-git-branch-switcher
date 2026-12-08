@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- Render each repository as a collapsible Git-panel group with change statistics (`+N -M` or
+  untracked/clean), **本地**, the current branch (local-branch list), and **提交或推送** (opens the
+  built-in Git tab).
+- Read the working-tree change statistics on the Host with `git diff --numstat HEAD` and
+  `git status --porcelain`.
+
 ## 1.3.0
 
 - Register the switcher as a native right-sidebar tab through the host's `sidebarRightTabs` API and
