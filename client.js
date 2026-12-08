@@ -36,6 +36,12 @@ window.__ModuleLoader__.load({
         detachedShort: 'detached {hash}',
         noCommitsShort: 'no commits',
         retryHint: 'Retry reading Git information',
+        tabTitle: 'Branches',
+        tabDescription: 'Switch local branches for the workspace repositories.',
+        noRepositories: 'No Git repositories in this workspace.',
+        searchBranches: 'Filter branches',
+        noMatchingBranches: 'No matching branches',
+        refreshBranches: 'Refresh branches',
       },
       zh: {
         switchBranchFor: '切换 {repo} 的分支 — 当前：{branch}',
@@ -52,6 +58,12 @@ window.__ModuleLoader__.load({
         detachedShort: '游离 {hash}',
         noCommitsShort: '无提交',
         retryHint: '重试读取 Git 信息',
+        tabTitle: '分支',
+        tabDescription: '切换工作区中各仓库的本地分支。',
+        noRepositories: '当前工作区没有可显示的 Git 仓库。',
+        searchBranches: '筛选分支',
+        noMatchingBranches: '没有匹配的分支',
+        refreshBranches: '刷新分支',
       },
     }
 
@@ -845,12 +857,345 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'gbs-root' }, style, h('div', { className: 'gbs-bar' }, chips), menuElement)
     }
 
+    const TAB_ID = 'git-branch-switcher:branches'
+    const TAB_CSS = `
+      .gbs-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--dsw-alias-label-primary); font-size: 12px; }
+      .gbs-tab-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; flex: none; }
+      .gbs-tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .gbs-tab-refresh { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; }
+      .gbs-tab-refresh:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+      .gbs-tab-refresh:focus-visible, .gbs-tab-branch:focus-visible, .gbs-tab-item:focus-visible, .gbs-tab-retry:focus-visible, .gbs-tab-search input:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+      .gbs-tab-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+      .gbs-tab-repo { display: flex; flex-direction: column; gap: 2px; }
+      .gbs-tab-repo-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 4px; }
+      .gbs-tab-repo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); }
+      .gbs-tab-branch { display: inline-flex; align-items: center; gap: 4px; max-width: 62%; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; cursor: pointer; }
+      .gbs-tab-branch:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .gbs-tab-branch.is-open { background: var(--dsw-alias-interactive-bg-active); border-color: var(--dsw-alias-border-l3); }
+      .gbs-tab-branch-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-tab-branches { margin: 0 0 6px 8px; padding: 4px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }
+      .gbs-tab-search { display: flex; align-items: center; gap: 6px; padding: 2px 4px 4px; }
+      .gbs-tab-search input { flex: 1; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; outline: none; }
+      .gbs-tab-search input:focus { border-color: var(--dsw-alias-brand-primary); }
+      .gbs-tab-menu { display: flex; flex-direction: column; gap: 1px; max-height: 220px; overflow: auto; }
+      .gbs-tab-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+      .gbs-tab-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .gbs-tab-item[aria-checked="true"] { color: var(--dsw-alias-brand-primary); font-weight: 600; }
+      .gbs-tab-item[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+      .gbs-tab-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gbs-tab-note { padding: 6px 8px; color: var(--dsw-alias-label-tertiary); }
+      .gbs-tab-error { margin: 4px 2px; padding: 6px 8px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-error); white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; }
+      .gbs-tab-empty { padding: 28px 16px; color: var(--dsw-alias-label-tertiary); text-align: center; line-height: 1.55; }
+      .gbs-tab-retry { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: 999px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+      .gbs-tab-retry:hover { border-color: var(--dsw-alias-border-l3); }
+      .gbs-chevron { flex: none; display: block; color: var(--dsw-alias-label-tertiary); }
+      .gbs-tab-spin { animation: gbs-tab-spin 800ms linear infinite; }
+      @keyframes gbs-tab-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .gbs-tab-spin { animation-duration: 2000ms; } }
+    `
+
+    function BranchGlyph({ size = 16 } = {}) {
+      return h(
+        'svg',
+        { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true', focusable: 'false' },
+        h('path', { d: 'M6 4v10', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }),
+        h('circle', { cx: 6, cy: 4, r: 2.2, fill: 'currentColor' }),
+        h('circle', { cx: 6, cy: 16, r: 2.2, fill: 'currentColor' }),
+        h('path', { d: 'M6 9h5.5a3 3 0 0 1 3 3v2', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }),
+        h('circle', { cx: 14.5, cy: 17, r: 2.2, fill: 'currentColor' }),
+      )
+    }
+
+    function RefreshIcon() {
+      return h(
+        'svg',
+        { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true', focusable: 'false' },
+        h('path', {
+          d: 'M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5',
+          stroke: 'currentColor',
+          strokeWidth: 1.4,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      )
+    }
+
+    function TabSpinner() {
+      return h(
+        'svg',
+        { className: 'gbs-tab-spin', width: 11, height: 11, viewBox: '0 0 12 12', 'aria-hidden': 'true', focusable: 'false' },
+        h('circle', { cx: 6, cy: 6, r: 4.6, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeOpacity: 0.3 }),
+        h('path', { d: 'M6 1.4 A4.6 4.6 0 0 1 10.6 6', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }),
+      )
+    }
+
+    function BranchSidebarTab(props) {
+      const t = typeof props.t === 'function' ? props.t : (key) => key
+      const sessionId = props.scope?.sessionId
+      const callHost = props.callHost
+      const [status, setStatus] = React.useState('idle')
+      const [repositories, setRepositories] = React.useState([])
+      const [loadError, setLoadError] = React.useState(null)
+      const [reloadKey, setReloadKey] = React.useState(0)
+      const [openRoot, setOpenRoot] = React.useState(null)
+      const [branches, setBranches] = React.useState({ status: 'idle', list: [], error: null })
+      const [branchReloadKey, setBranchReloadKey] = React.useState(0)
+      const [query, setQuery] = React.useState('')
+      const [switching, setSwitching] = React.useState(null)
+      const [actionError, setActionError] = React.useState(null)
+
+      React.useEffect(() => {
+        if (!sessionId) {
+          setStatus('idle')
+          setRepositories([])
+          setLoadError(null)
+          return
+        }
+        const controller = new AbortController()
+        let cancelled = false
+        setStatus(previous => (repositories.length > 0 ? previous : 'loading'))
+        callHost('state', { sessionId }, controller.signal)
+          .then(result => {
+            if (cancelled) return
+            if (result && result.ok) {
+              setRepositories(readRepositories(result.value))
+              setLoadError(null)
+              setStatus('ready')
+            } else {
+              setLoadError(result?.error ?? { message: 'The Host returned no result.' })
+              setStatus(repositories.length > 0 ? 'ready' : 'error')
+            }
+          })
+          .catch(error => {
+            if (cancelled || isAbortError(error)) return
+            setLoadError({ message: errorMessage(error) })
+            setStatus(repositories.length > 0 ? 'ready' : 'error')
+          })
+        return () => {
+          cancelled = true
+          controller.abort()
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [sessionId, reloadKey, callHost])
+
+      React.useEffect(() => {
+        if (!openRoot) {
+          setBranches({ status: 'idle', list: [], error: null })
+          setQuery('')
+          return
+        }
+        const controller = new AbortController()
+        let cancelled = false
+        setBranches({ status: 'loading', list: [], error: null })
+        setActionError(null)
+        setQuery('')
+        callHost('branches', { sessionId, root: openRoot }, controller.signal)
+          .then(result => {
+            if (cancelled) return
+            if (result && result.ok) {
+              const list = Array.isArray(result.value?.branches)
+                ? result.value.branches.filter(name => typeof name === 'string')
+                : []
+              setBranches({ status: 'ready', list, error: null })
+            } else {
+              setBranches({ status: 'error', list: [], error: result?.error ?? { message: 'The Host returned no result.' } })
+            }
+          })
+          .catch(error => {
+            if (cancelled || isAbortError(error)) return
+            setBranches({ status: 'error', list: [], error: { message: errorMessage(error) } })
+          })
+        return () => {
+          cancelled = true
+          controller.abort()
+        }
+      }, [openRoot, branchReloadKey, sessionId, callHost])
+
+      const toggle = React.useCallback(repository => {
+        setActionError(null)
+        setOpenRoot(current => (current === repository.root ? null : repository.root))
+      }, [])
+
+      const choose = React.useCallback(
+        async branch => {
+          if (!openRoot || switching !== null) return
+          setActionError(null)
+          setSwitching(branch)
+          try {
+            const result = await callHost('checkout', { sessionId, root: openRoot, branch })
+            if (result && result.ok) {
+              setRepositories(readRepositories(result.value))
+              setStatus('ready')
+              setSwitching(null)
+              setOpenRoot(null)
+            } else {
+              setActionError(result?.error ?? { message: 'The Host returned no result.' })
+              setSwitching(null)
+            }
+          } catch (error) {
+            setActionError({ message: errorMessage(error) })
+            setSwitching(null)
+          }
+        },
+        [openRoot, switching, callHost, sessionId],
+      )
+
+      const filtered = React.useMemo(() => {
+        const value = query.trim().toLowerCase()
+        if (!value) return branches.list
+        return branches.list.filter(name => name.toLowerCase().includes(value))
+      }, [branches.list, query])
+
+      const header = h(
+        'div',
+        { className: 'gbs-tab-head' },
+        h('span', { className: 'gbs-tab-title' }, t('tabTitle')),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'gbs-tab-refresh',
+            title: t('refreshBranches'),
+            'aria-label': t('refreshBranches'),
+            onClick: () => setReloadKey(key => key + 1),
+          },
+          h(RefreshIcon),
+        ),
+      )
+
+      let body
+      if (status === 'error' && repositories.length === 0) {
+        body = h(
+          'div',
+          { className: 'gbs-tab-list' },
+          h('div', { className: 'gbs-tab-error', role: 'alert' }, t('unavailableHint', { message: truncateText(errorMessage(loadError), 240) })),
+          h(
+            'div',
+            { className: 'gbs-tab-search' },
+            h('button', { type: 'button', className: 'gbs-tab-retry', onClick: () => setReloadKey(key => key + 1) }, t('retryHint')),
+          ),
+        )
+      } else if (status === 'loading' && repositories.length === 0) {
+        body = h('div', { className: 'gbs-tab-note' }, t('loadingBranches'))
+      } else if (repositories.length === 0) {
+        body = h('div', { className: 'gbs-tab-empty' }, t('noRepositories'))
+      } else {
+        body = h(
+          'div',
+          { className: 'gbs-tab-list' },
+          repositories.map(repository => {
+            const open = openRoot === repository.root
+            const label = repository.branch
+              ? repository.branch
+              : repository.head
+                ? t('detachedShort', { hash: repository.head })
+                : t('noCommitsShort')
+            const full = repository.branch
+              ? repository.branch
+              : repository.head
+                ? t('detachedHead', { hash: repository.head })
+                : t('noCommits')
+            return h(
+              'div',
+              { className: 'gbs-tab-repo', key: repository.root },
+              h(
+                'div',
+                { className: 'gbs-tab-repo-row' },
+                h('span', { className: 'gbs-tab-repo-name', title: repository.path }, repository.name),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'gbs-tab-branch' + (open ? ' is-open' : ''),
+                    title: full,
+                    'aria-haspopup': 'menu',
+                    'aria-expanded': open ? 'true' : 'false',
+                    'aria-label': t('switchBranchFor', { repo: repository.name, branch: full }),
+                    onClick: () => toggle(repository),
+                  },
+                  h('span', { className: 'gbs-tab-branch-label' }, label),
+                  h(Chevron),
+                ),
+              ),
+              open
+                ? h(
+                    'div',
+                    { className: 'gbs-tab-branches' },
+                    h(
+                      'div',
+                      { className: 'gbs-tab-search' },
+                      h('input', {
+                        type: 'text',
+                        value: query,
+                        placeholder: t('searchBranches'),
+                        'aria-label': t('searchBranches'),
+                        onChange: event => setQuery(event.target.value),
+                      }),
+                    ),
+                    branches.status === 'loading'
+                      ? h('div', { className: 'gbs-tab-note', role: 'status' }, t('loadingBranches'))
+                      : branches.status === 'error'
+                        ? h('div', { className: 'gbs-tab-error', role: 'alert' }, t('branchesFailed', { message: truncateText(errorMessage(branches.error), 200) }))
+                        : filtered.length === 0
+                          ? h('div', { className: 'gbs-tab-note' }, branches.list.length === 0 ? t('noLocalBranches') : t('noMatchingBranches'))
+                          : h(
+                              'div',
+                              { className: 'gbs-tab-menu', role: 'menu', 'aria-label': t('localBranches') },
+                              filtered.map(name => {
+                                const current = name === repository.branch
+                                return h(
+                                  'button',
+                                  {
+                                    key: name,
+                                    type: 'button',
+                                    role: 'menuitemradio',
+                                    'aria-checked': current ? 'true' : 'false',
+                                    'aria-disabled': switching !== null ? 'true' : undefined,
+                                    className: 'gbs-tab-item',
+                                    title: name,
+                                    onClick: () => {
+                                      if (switching === null) choose(name)
+                                    },
+                                  },
+                                  h('span', { className: 'gbs-tab-item-name' }, name),
+                                  switching === name ? h(TabSpinner) : current ? h(CheckIcon) : null,
+                                )
+                              }),
+                            ),
+                    switching !== null ? h('div', { className: 'gbs-tab-note', role: 'status' }, t('switchingTo', { branch: switching })) : null,
+                    actionError
+                      ? h('div', { className: 'gbs-tab-error', role: 'alert' }, t('checkoutFailed', { message: truncateText(errorMessage(actionError), 200) }))
+                      : null,
+                    h(
+                      'div',
+                      { className: 'gbs-tab-search' },
+                      h('button', { type: 'button', className: 'gbs-tab-retry', onClick: () => setBranchReloadKey(key => key + 1) }, t('refreshBranches')),
+                    ),
+                  )
+                : null,
+            )
+          }),
+        )
+      }
+
+      return h('div', { className: 'gbs-tab' }, h('style', { key: 'gbs-tab-style' }, TAB_CSS), header, body)
+    }
+
     return {
       inject: ['connection', 'locale', 'slots'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, dictionaries), 'git-branch-switcher: dictionaries')
         const callHost = (endpoint, payload, signal) =>
           ctx.connection.rpc.call(CHANNEL, `${ENDPOINT_PREFIX}/${endpoint}`, payload, signal)
+        const boundT =
+          typeof ctx.locale.bind === 'function'
+            ? ctx.locale.bind(NS)
+            : (key, params) => {
+                const template = dictionaries.en[key] ?? key
+                if (!params) return template
+                return template.replace(/\{(\w+)\}/g, (match, name) => String(params[name] ?? match))
+              }
+
         ctx.slots.inject('conversation.input.dock', () =>
           ctx.slots.register(
             {
@@ -863,6 +1208,54 @@ window.__ModuleLoader__.load({
             GitBranchSwitcher,
           ),
         )
+
+        ctx.inject(['betterSidebar'], betterCtx => {
+          const betterSidebar = betterCtx.betterSidebar
+          betterCtx.effect(
+            () =>
+              betterSidebar.registerTab({
+                id: TAB_ID,
+                title: () => boundT('tabTitle'),
+                description: () => boundT('tabDescription'),
+                icon: size => h(BranchGlyph, { size }),
+                order: 30,
+                single: true,
+                component: props => h(BranchSidebarTab, { ...props, callHost, t: boundT }),
+              }),
+            'git-branch-switcher: sidebar tab',
+          )
+
+          const AUTO_KEY = 'git-branch-switcher:tab-auto-opened'
+          let attempted = false
+          const openOnce = () => {
+            if (attempted) return
+            let snapshot
+            try {
+              snapshot = betterSidebar.getSnapshot()
+            } catch {
+              return
+            }
+            if (!snapshot || !snapshot.sessionId) return
+            attempted = true
+            try {
+              if (window.localStorage.getItem(AUTO_KEY) === '1') return
+            } catch {
+              // Storage unavailable: still offer the tab through the + menu.
+            }
+            try {
+              betterSidebar.openTab({ type: TAB_ID, title: boundT('tabTitle') })
+              try {
+                window.localStorage.setItem(AUTO_KEY, '1')
+              } catch {
+                // Ignore a storage refusal.
+              }
+            } catch {
+              // The + menu still offers the tab.
+            }
+          }
+          openOnce()
+          betterCtx.effect(() => betterSidebar.subscribeState(openOnce), 'git-branch-switcher: auto-open tab')
+        })
       },
     }
   },

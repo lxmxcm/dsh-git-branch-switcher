@@ -18,6 +18,14 @@ by the current branch. A detached HEAD shows `detached <short-hash>`; a reposito
 shows `no commits`. Long repository and branch names truncate with an ellipsis; hovering either one
 shows the full value.
 
+## Better Sidebar tab
+
+When `dsh-better-sidebar` is installed, the plugin also adds a **Branches** tab (分支) to the
+sidebar workbench. It lists the same repositories with an inline branch menu, so the switcher is
+visible without opening a chat composer. Open it from the sidebar's **+** menu; on the first load it
+opens once automatically. The tab is optional: without the sidebar plugin the composer row still
+works.
+
 ## Switching a branch
 
 Click a branch chip to open the local-branch menu. The current branch is marked, and the current branch (or the first item when
